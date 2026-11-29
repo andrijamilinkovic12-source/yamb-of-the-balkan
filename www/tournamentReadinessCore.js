@@ -99,6 +99,28 @@
         return (state?.players || []).filter(isReady).length;
     }
 
+    function hasDetailedReceipts(edition) {
+        return Number.isSafeInteger(edition) && edition >= 13;
+    }
+
+    function refundExplanation(notice, language) {
+        if (!hasDetailedReceipts(notice?.tournamentNumber)) return '';
+        const en = language === 'en';
+        switch (notice.kind) {
+        case 'readiness_expired':
+            return en ? 'Your confirmation was not recorded before the deadline. Your place was released.'
+                : 'Potvrda nije zabeležena pre isteka roka. Vaše mesto je oslobođeno.';
+        case 'readiness_cancelled':
+            if (notice.wasConfirmed === true) return en
+                ? 'You confirmed your place. The draw did not take place because fewer than eight players confirmed in time.'
+                : 'Potvrdili ste učešće. Žreb nije održan jer osam igrača nije potvrdilo učešće na vreme.';
+            return en ? 'The draw did not take place because fewer than eight players confirmed in time.'
+                : 'Žreb nije održan jer osam igrača nije potvrdilo učešće na vreme.';
+        default:
+            return '';
+        }
+    }
+
     return { VERSION, CONFIRMATION_MS, SESSION_MS, TIME_ZONE, addActiveMs, activeMsBetween,
-        windowAt, isManaged, isPrestart, isReady, canRegister, countReady };
+        windowAt, isManaged, isPrestart, isReady, canRegister, countReady, hasDetailedReceipts, refundExplanation };
 });

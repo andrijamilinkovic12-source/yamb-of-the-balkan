@@ -194,13 +194,28 @@ class TournamentManager {
         }
     }
 
+    readinessAttemptKey() {
+        return 'yamb_tourney_confirm_attempt_' + this.app.playerId;
+    }
+
+    readinessAttemptStatus(player) {
+        if (!player || !this.readinessCore()?.hasDetailedReceipts(this.state.tournamentNumber)) return '';
+        if (this.readinessCore().isReady(player)) return 'tourney_readiness_saved';
+        if (localStorage.getItem(this.readinessAttemptKey()) !== this.state.registrationCycleId + ':' + player.entryId) return '';
+        return this.pendingReadiness ? 'tourney_readiness_sending' : 'tourney_readiness_retry_status';
+    }
+
     async confirmReadiness(expected = null) {
         const player = this.myReadinessPlayer();
         if (!this.isReadinessPrestart() || !player || !this.state.readiness || this.pendingReadiness
             || this.readinessCore().isReady(player)) return;
         if (expected && (expected.entryId !== player.entryId || expected.cycleId !== this.state.registrationCycleId
             || expected.recipientUid !== this.app.playerId)) return;
+        if (this.readinessCore().hasDetailedReceipts(this.state.tournamentNumber)) {
+            localStorage.setItem(this.readinessAttemptKey(), this.state.registrationCycleId + ':' + player.entryId);
+        }
         if (!this.app.socket?.connected) {
+            if (this.readinessAttemptStatus(player)) this.render();
             this.app.modal.alert(tt('sys_no_conn'), tt('err_title'));
             return;
         }
@@ -234,7 +249,8 @@ class TournamentManager {
         } else if (this.readinessCore().isReady(player)) {
             this.pendingReadiness = false;
             if (request.notice) this.acknowledgeTournamentNotice(request.notice);
-            if (!document.getElementById('tournament-screen')?.classList.contains('active')) {
+            if (!document.getElementById('tournament-screen')?.classList.contains('active')
+                || (this.state.status === 'active' && this.readinessCore().hasDetailedReceipts(this.state.tournamentNumber))) {
                 this.showReadinessReceipt('tourney_readiness_saved');
             }
         }
@@ -323,8 +339,10 @@ class TournamentManager {
                     return;
                 }
             } else {
-                await this.app.modal.alert(this.escape(this.tr('tourney_readiness_refund_recorded',
-                    'Prijava je zatvorena bez kazne. Povraćaj kotizacije je evidentiran. Ako ste na limitu dukata, ostatak se vraća čim ima prostora.')),
+                const why = this.readinessCore()?.refundExplanation(next, localStorage.getItem('yamb_lang'));
+                const refund = why ? why + ' ' + tt('tourney_readiness_refund_balance') : this.tr('tourney_readiness_refund_recorded',
+                    'Prijava je zatvorena bez kazne. Povraćaj kotizacije je evidentiran. Ako ste na limitu dukata, ostatak se vraća čim ima prostora.');
+                await this.app.modal.alert(this.escape(refund),
                 this.tr('tourney_readiness_refund_title', 'POVRAĆAJ KOTIZACIJE'), { contextClass: 'tournament' });
             }
             this.acknowledgeTournamentNotice(next);
@@ -796,9 +814,11 @@ class TournamentManager {
                     this.requestTournamentReliability();
                 });
                 this.app.socket.on('disconnect', () => {
+                    const refreshReceipt = this.pendingReadiness && this.readinessCore()?.hasDetailedReceipts(this.state.tournamentNumber);
                     this.pendingRegistration = false;
                     this.pendingUnregister = false;
                     this.pendingReadiness = false;
+                    if (refreshReceipt && document.getElementById('tournament-screen')?.classList.contains('active')) this.render();
                     this.pendingSchedulingAction = null;
                     this.tournamentReliabilityRequest = null;
                     if (this.tournamentAttendance) {
@@ -1207,6 +1227,10 @@ class TournamentManager {
         } else if (this.activeTab === 'info') {
             tabContent.style.overflowY = 'auto';
             this.renderRegistration(tabContent);
+            if (this.state.status === 'active' && this.readinessAttemptStatus(this.myReadinessPlayer()) === 'tourney_readiness_saved') {
+                tabContent.insertAdjacentHTML('afterbegin', '<p class="tourney-readiness-summary" role="status">'
+                    + this.escape(tt('tourney_readiness_saved')) + '</p>');
+            }
         } else if (this.activeTab === 'leaderboard') {
             tabContent.style.overflowY = 'auto';
             tabContent.innerHTML = this.getLeaderboardHTML();
@@ -1895,7 +1919,8 @@ class TournamentManager {
         const reliability = this.currentTournamentReliability();
         const working = this.pendingReadiness || this.pendingUnregister || this.pendingRegistration;
         const title = session ? text('tourney_readiness_title') : text('tourney_readiness_registration');
-        const summary = pending ? text('tourney_readiness_action')
+        const receipt = this.readinessAttemptStatus(player);
+        const summary = receipt ? text(receipt) : pending ? text('tourney_readiness_action')
             : confirmed ? text('tourney_readiness_confirmed_wait')
             : player ? text('tourney_readiness_registered_wait') : text('tourney_readiness_rules');
         const deadline = pending ? Number(player.readyDeadlineAt) : 0;

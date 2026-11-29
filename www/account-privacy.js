@@ -47,7 +47,8 @@
             const keys = typeof getAccountSnapshotStorageKeys === 'function' ? getAccountSnapshotStorageKeys(uid) : [];
             for (const key of [...keys, 'yamb_uid', 'yamb_quarter_data', 'yamb_last_daily', 'yamb_daily_reward_claimed',
                 'yamb_daily_reward_amount', 'yamb_push_token', 'yamb_push_token_synced_' + uid,
-                'yamb_global_chat_read_' + uid, 'yamb_duel_chat_disabled_' + uid]) localStorage.removeItem(key);
+                'yamb_global_chat_read_' + uid, 'yamb_duel_chat_disabled_' + uid,
+                'yamb_tourney_confirm_attempt_' + uid]) localStorage.removeItem(key);
             app?.globalChat?.syncActivityIdentity();
             if (purge) for (const prefix of ['yamb_account_snapshot_', 'yamb_pending_economy_', 'yamb_pending_game_rewards_']) {
                 localStorage.removeItem(prefix + uid);

@@ -300,6 +300,18 @@ async function main() {
     await missed.store.deliver(async (_uid, notice) => { catchUpPush.push(notice.kind); return { sent: 1 }; });
     assert.deepEqual(catchUpPush, ['match_daily_propose', 'match_daily_propose'], 'older opening push is not sent after the daily reminder');
 
+    const unfilled = harness();
+    unfilled.state.tournamentNumber = 13;
+    for (let i = 0; i < 8; i++) await unfilled.register(i);
+    await unfilled.command('confirm', 0);
+    unfilled.setTime(unfilled.state.readiness.expiresAt);
+    await unfilled.command('tick', 0);
+    for (const i of [0, 1]) {
+        const refund = (await unfilled.store.getNotices('uid-' + i)).find(row => row.kind === 'readiness_cancelled');
+        assert.equal(refund.tournamentNumber, 13);
+        assert.equal(refund.wasConfirmed, i === 0, 'private receipt preserves individual confirmation after the reset');
+    }
+
     const audited = harness();
     Object.assign(audited.state, { schedulingPolicyVersion: scheduling.VERSION, auditPolicyVersion: audit.VERSION });
     for (let i = 0; i < 8; i += 1) await audited.register(i);

@@ -120,5 +120,21 @@ async function verifyReadinessReceipt() {
     assert.equal(events.filter(e => e === 'tourney_notice_read').length, 1);
     assert(seen.has('yamb_tourney_notice_' + notice.noticeId));
     assert.equal(ui.pendingReadiness, false);
+    player.readyConfirmedAt = null;
+    ui.state.tournamentNumber = 12;
+    await ui.confirmReadiness();
+    timers.at(-1)();
+    assert.equal(ui.readinessAttemptStatus(player), '', 'XII keeps its old panel');
+    ui.state.tournamentNumber = 13;
+    await ui.confirmReadiness();
+    assert.equal(ui.readinessAttemptStatus(player), 'tourney_readiness_sending');
+    timers.at(-1)();
+    assert.equal(ui.readinessAttemptStatus(player), 'tourney_readiness_retry_status');
+    assert.equal(ui.readinessAttemptStatus({ ...player, entryId: 'replacement' }), '');
+    ui.app.playerId = 'other';
+    assert.equal(ui.readinessAttemptStatus(player), '');
+    ui.app.playerId = 'p';
+    player.readyConfirmedAt = at;
+    assert.equal(ui.readinessAttemptStatus(player), 'tourney_readiness_saved', 'late server snapshot overrides timeout');
 }
 verifyReadinessReceipt().catch(error => { console.error(error); process.exitCode = 1; });

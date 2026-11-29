@@ -5913,6 +5913,8 @@ function buildTournamentReadinessPush(notice) {
             timeZone: 'Europe/Belgrade', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
         }) : '';
     const pending = ['readiness_requested', 'readiness_halfway', 'readiness_last_call'].includes(notice.kind);
+    const explanationSr = tournamentReadinessCore.refundExplanation(notice, 'sr');
+    const explanationEn = tournamentReadinessCore.refundExplanation(notice, 'en');
     return {
         category: 'tournament', scope: 'tournament', type: 'tournament_' + notice.kind,
         tag: 'tournament_' + notice.kind + '_' + notice.entryId,
@@ -5922,11 +5924,13 @@ function buildTournamentReadinessPush(notice) {
             pending ? 'Potvrdi učešće u turniru' : 'Kotizacija za turnir se vraća',
             pending
                 ? `Potvrdi spremnost do ${deadlineSr} (Beograd). Bez potvrde mesto se oslobađa uz pun povraćaj kotizacije.`
-                : 'Prijava je zatvorena bez kazne. Povraćaj kotizacije je evidentiran; detalji su u turniru.',
+                : explanationSr ? explanationSr + ' Povraćaj kotizacije je evidentiran.'
+                    : 'Prijava je zatvorena bez kazne. Povraćaj kotizacije je evidentiran; detalji su u turniru.',
             pending ? 'Confirm tournament participation' : 'Tournament entry fee refund',
             pending
                 ? `Confirm readiness by ${deadlineEn} (Belgrade time). Without confirmation, your spot is released and the entry fee refunded.`
-                : 'Your entry was closed without a penalty. The entry fee refund is recorded; open the tournament for details.'
+                : explanationEn ? explanationEn + ' Your entry fee refund is recorded.'
+                    : 'Your entry was closed without a penalty. The entry fee refund is recorded; open the tournament for details.'
         ),
         data: { tab: 'info', entryId: notice.entryId, cycleId: notice.cycleId, deadlineAt: notice.deadlineAt || '',
             noticeId: notice.noticeId, recipientUid: notice.recipientUid, kind: notice.kind }

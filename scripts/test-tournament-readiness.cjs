@@ -36,10 +36,10 @@ function clocks() {
     equal(core.isManaged({ status: 'active', tournamentNumber: 10 }), false, 'existing tournament is legacy');
 }
 
-function harness({ legacy = false } = {}) {
+function harness({ legacy = false, tournamentNumber = 11 } = {}) {
     let at = initialTime;
     let database = {
-        state: { status: 'registration', tournamentNumber: 11, players: [], pushFlags: {},
+        state: { status: 'registration', tournamentNumber, players: [], pushFlags: {},
             bracket: { qf: [null, null, null, null], sf: [null, null], f: [null] },
             readinessPolicyVersion: legacy ? '' : core.VERSION, registrationCycleId: randomUUID(),
             schedulingPolicyVersion: legacy ? '' : scheduling.VERSION, readinessRevision: 0, readiness: null },
@@ -210,6 +210,27 @@ async function run() {
     equal((await cancelled.register(0, { cycleId: oldCycle })).ok, false, 'old cycle cannot join reopened registration');
     await cancelled.tick();
     equal(cancelled.balance(0), 100000, 'restart recovery does not double refund');
+
+    for (const tournamentNumber of [12, 13, 14]) {
+        const h = harness({ tournamentNumber });
+        await fill(h);
+        await h.confirm(0);
+        h.advance(6 * HOUR);
+        await h.tick();
+        const expired = h.notices.find(n => n.kind === 'readiness_expired');
+        h.advance(18 * HOUR);
+        h.restart();
+        await h.tick();
+        const cancelledNotice = h.notices.find(n => n.kind === 'readiness_cancelled');
+        equal(cancelledNotice.wasConfirmed, tournamentNumber >= 13 ? true : undefined, 'confirmed before cancellation');
+        for (const lang of ['sr', 'en']) {
+            const cancellation = core.refundExplanation(cancelledNotice, lang);
+            const expiry = core.refundExplanation(expired, lang);
+            equal(!!expiry, tournamentNumber >= 13, 'expiry uses original edition');
+            equal(cancellation !== expiry, tournamentNumber >= 13, 'distinct refund reasons only for new editions');
+            if (tournamentNumber >= 13) assert.notEqual(core.refundExplanation({ ...cancelledNotice, wasConfirmed: false }, lang), cancellation);
+        }
+    }
 
     const night = harness();
     night.setTime(Date.parse('2026-11-11T23:00:00+01:00'));
