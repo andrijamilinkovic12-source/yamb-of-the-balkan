@@ -36,7 +36,8 @@ const layoutRows = [];
             return route.fulfill({ path: file });
         });
         await page.goto('http://mailbox.local/fixture');
-        for (const file of ['languages.js', 'theme-main-room-icons.js', 'tournamentReadinessCore.js', 'tournamentSchedulingCore.js',
+        for (const file of ['languages.js', 'theme-main-room-icons.js', 'theme-quarterly-league-room.js', 'theme-settings-room.js',
+            'theme-leaderboard-room.js', 'theme-statistics-room.js', 'theme-invite-friend-room.js', 'tournamentReadinessCore.js', 'tournamentSchedulingCore.js',
             'tournamentNotificationsCore.js', 'tournamentReliabilityCore.js', 'tournamentMailCore.js', 'player-mailbox.js']) {
             await page.addScriptTag({ content: read(file) });
         }
@@ -670,6 +671,10 @@ const layoutRows = [];
         assert.equal(await updateAction.innerText(), 'Otvori Google Play');
         await page.locator('#player-mailbox-back').click();
         await page.evaluate(() => {
+            for (const type of ['league_reward', 'league_champion', 'league_rank_changed', 'facebook_follow', 'support_reply',
+                'leaderboard_record', 'power_index_milestone', 'fire_streak_ended', 'referral_invite', 'referral_reward', 'moderation_resolved']) {
+                mailRows.unshift({ id: 'icon-' + type, type, createdAt: Date.now() });
+            }
             mailRows.unshift({ id: 'tournament-final-time-qa', type: 'tournament_event', createdAt: Date.now(),
                 tournamentEvent: { tournamentNumber: 12, kind: 'final_scheduled', p1: 'Mina <b>$&</b>', p2: 'Luka', scheduledAt: Date.parse('2026-11-20T17:00:00Z') } });
             mailEvent();
@@ -680,6 +685,27 @@ const layoutRows = [];
                 document.documentElement.dataset.splashTheme = theme; playerMailbox.applyTheme(theme); setLanguage(language);
             }, { theme, language });
             const row = page.locator('[data-message-id="tournament-final-time-qa"]');
+            const expected = await page.evaluate(theme => {
+                const league = ThemeQuarterlyLeagueRoom.source(theme, 'menu');
+                const root = theme === 'dark' ? 'assets/green-soft-clay' : 'assets/theme-packs/' + theme;
+                return {
+                    'icon-league_reward': league, 'icon-league_champion': league, 'icon-league_rank_changed': league,
+                    'icon-facebook_follow': 'assets/auth/facebook-logo.png', 'game:android-update:115': 'assets/auth/google-play-logo.png',
+                    'icon-support_reply': themeSettingsRoom.asset('room', theme), 'icon-leaderboard_record': themeLeaderboard.asset('identity', theme),
+                    'icon-power_index_milestone': themeStatisticsRoom.asset('power-index', theme),
+                    'icon-fire_streak_ended': themeStatisticsRoom.asset('fire-streak', theme), 'icon-referral_invite': themeInviteFriend.asset('friend', theme),
+                    'icon-referral_reward': themeStatisticsRoom.asset('ducat', theme),
+                    'icon-moderation_resolved': root + '/canonical/global-chat-room-identity/global-chat-room-v1.png?v=1'
+                };
+            }, theme);
+            for (const [id, source] of Object.entries(expected)) {
+                const icon = page.locator(`[data-message-id="${id}"] img`);
+                assert.equal(await icon.getAttribute('src'), source);
+                await icon.evaluate(image => image.decode());
+            }
+            await page.locator('[data-message-id="icon-league_reward"]').click();
+            assert.equal(await page.locator('#player-mailbox-subject img').getAttribute('src'), expected['icon-league_reward']);
+            await page.locator('#player-mailbox-back').click();
             await row.waitFor(); await row.click();
             assert.match(await page.locator('#player-mailbox-subject').innerText(), language === 'sr' ? /Finale je zakazano/ : /Final scheduled/);
             assert.match(await page.locator('#player-mailbox-body').innerText(), /Mina <b>\$&<\/b>/);

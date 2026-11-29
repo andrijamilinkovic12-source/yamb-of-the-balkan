@@ -5,8 +5,8 @@ const { makeHarness, root } = require('./live-stage-test-harness.cjs');
 const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter', 'desert', 'moon', 'severna'];
 
 (async () => {
-    for (const name of ['visage', 'plume']) {
-        const data = fs.readFileSync(path.join(root, 'www/assets/effects/dragon-projection-v2', name + '.webp'));
+    for (const name of ['dragon-watermark-v3/emerald-head', 'dragon-projection-v2/plume']) {
+        const data = fs.readFileSync(path.join(root, 'www/assets/effects', name + '.webp'));
         assert.equal(data.toString('ascii', 8, 12), 'WEBP');
         assert(data.length < 200000);
     }
@@ -16,6 +16,7 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         h.setSoundManager({ dragonBreath(delay) { sound.push(delay); return () => sound.push('stop'); } });
         const scene = new h.Stage(h.owner, 'dragon_fire');
         const sources = h.Stage.sources('dragon_fire', theme);
+        assert.equal(sources.head, 'assets/effects/dragon-watermark-v3/emerald-head.webp');
         assert.equal(Object.keys(sources).length, 3);
         for (const file of Object.values(sources)) assert(fs.existsSync(path.join(root, 'www', file.split('?')[0])));
         await scene.start();
@@ -29,10 +30,11 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         const pose = scene.dragonPose(2.6);
         assert.equal(scene.overlay.dataset.dragonPhase, 'breath');
         assert(pose.gape > inhale.gape && pose.breath === 1);
-        assert(pose.mouth.x > 0 && pose.mouth.x < width && pose.mouth.y > 40 && pose.mouth.y < height * 0.65);
-        assert(pose.size <= scene.board.width * 0.52 && pose.size <= 206);
+        assert(pose.size > .94 * Math.min(scene.board.width, scene.board.height));
+        assert(pose.mouth.x - pose.size/2 >= scene.board.x && pose.mouth.x + pose.size/2 <= scene.board.right);
+        assert(pose.top >= scene.board.y && pose.top + pose.size <= scene.board.bottom);
         assert.equal(pose.mouth.x, scene.dragonLayout.cx);
-        assert(Math.abs(pose.mouth.y - (pose.top + pose.size * (0.55 + 0.10 * pose.gape))) < 0.001);
+        assert(Math.abs(pose.mouth.y - (pose.top + pose.size * (.675 + (.745 - .675) * pose.gape))) < .001);
         const [far, mid, near] = [0, 0.5, 0.92].map(u => scene.dragonProjection(pose.mouth, u));
         assert.equal(far.x, pose.mouth.x); assert.equal(far.y, pose.mouth.y);
         assert(near.y - mid.y > mid.y - far.y && near.size > 3 * mid.size, 'Foreground accelerates and enlarges');
@@ -56,6 +58,17 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         assert.equal(sound.length, 2);
         assert.equal(sound[1], 'stop');
     }
+    const scrolled = makeHarness();
+    const pinned = new scrolled.Stage(scrolled.owner, 'dragon_fire');
+    const loading = pinned.start();
+    scrolled.owner.getTargetTable = () => { throw Error('Dragon followed the next player'); };
+    await loading;
+    scrolled.step(0); scrolled.board.top = -140; scrolled.step(1100);
+    assert.equal(pinned.dragonLayout.boardTop,0);
+    assert(pinned.dragonPose(1.1).top >= 0);
+    scrolled.board.left = 500; scrolled.step(2000);
+    assert.equal(pinned.dragonLayout,null,'Do not draw a head on another board if its own sheet leaves the viewport');
+    pinned.stop();
     const reduced = makeHarness({ reduced: true });
     reduced.setSoundManager({ dragonBreath() { throw new Error('Reduced motion must stay quiet'); } });
     const calm = new reduced.Stage(reduced.owner, 'dragon_fire');

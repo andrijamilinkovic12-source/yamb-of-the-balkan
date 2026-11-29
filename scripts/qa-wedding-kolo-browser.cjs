@@ -40,15 +40,63 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
                     return c.getImageData((mid - cast / 2) * scale.a, (floor - cast * 0.52) * scale.d,
                         cast * scale.a, cast * 0.53 * scale.d).data;
                 };
+                const atBeat = beat => (0.045 + beat * 60 / 144) * 1000;
+                const paint = c.drawImage.bind(c), soles = [380,409,379,409,387,409,380,409];
+                let feet = [];
+                c.drawImage = (image,...args) => {
+                    const [,sy,,sh,dx,dy,dw,dh] = args;
+                    if (image === s.images.dancers && sy > 330 && sy + sh === 410) {
+                        const sole = soles[feet.length];
+                        const p = new DOMPoint(dx + dw / 2, dy + (sole-sy)*dh/sh).matrixTransform(c.getTransform());
+                        feet.push([p.x,p.y]);
+                    }
+                    paint(image,...args);
+                };
+                const pose = beat => { feet=[]; draw(atBeat(beat)); return feet; };
+                const steps=[];
+                for (let count=0; count<8; count++) {
+                    steps.push([pose(8+count),pose(8+count+.5),pose(9+count)]);
+                }
+                c.drawImage=paint;
+                const { mid,floor,cast,hem } = s.weddingSet;
+                window.weddingFrameQA = beat => { s.startedAt=0; s.lastFrame=-100; s.frame(atBeat(beat)); cancelAnimationFrame(s.raf); };
+                const x=Math.floor(mid-cast*.61), y=Math.floor(floor-cast*.56);
+                const clip = {x,y,width:Math.ceil(cast*1.22),height:Math.ceil(floor-y+hem*.35)};
                 const a = draw(2090), b = draw(2310); let different = 0, solid = 0;
                 for (let i = 0; i < a.length; i += 4) {
                     if (Math.abs(a[i] - b[i]) > 15) different++;
                     if (b[i + 3] > 220) solid++;
                 }
-                return { different, solid, size: [s.images.dancers.naturalWidth, s.images.dancers.naturalHeight] };
+                return { different, solid, steps, clip, size: [s.images.dancers.naturalWidth, s.images.dancers.naturalHeight] };
             });
             assert.deepEqual(sample.size, [800, 410]); assert(sample.different > 300 && sample.solid > 1000);
+            for (const [count, [start,mid,end]] of sample.steps.entries()) {
+                assert(start.length===8 && mid.length===8 && end.length===8);
+                for(let i=0;i<8;i++) {
+                    const active = (count<4 ? (count+1)%2 : count%2) === i%2;
+                    if(active) {
+                        assert(mid[i][1] < start[i][1]-2, 'Swing foot must visibly rise');
+                        assert((end[i][0]-start[i][0])*(count<4 ? 1 : -1)>2, 'Reverse direction on the second phrase');
+                        assert(Math.abs(end[i][1]-start[i][1])<.05, 'Foot must land back on the floor');
+                    } else {
+                        for(const p of [mid[i],end[i]]) assert(Math.hypot(p[0]-start[i][0],p[1]-start[i][1])<.05, 'Supporting shoe slid');
+                    }
+                }
+            }
             await page.screenshot({ path: output + '/' + theme + '.png' });
+            if (theme === 'dark' && process.env.YAMB_SHARP_PATH) {
+                const sharp = require(process.env.YAMB_SHARP_PATH), frames = [], clip = sample.clip;
+                for (let i=0;i<48;i++) {
+                    await page.evaluate(beat=>weddingFrameQA(beat), 8+i/6);
+                    const frame = await page.screenshot({clip});
+                    frames.push(await sharp(frame).removeAlpha().raw().toBuffer());
+                }
+                const file = output+'/korak-kola.gif';
+                const delays = frames.map((_, i) => 10 * (Math.round((i+1)*100*60/144/6) - Math.round(i*100*60/144/6)));
+                await sharp(Buffer.concat(frames), {raw:{width:clip.width,height:clip.height*48,channels:3,pageHeight:clip.height}})
+                    .gif({delay:delays,loop:0,effort:3}).toFile(file);
+                assert.deepEqual((await sharp(file,{animated:true}).metadata()).delay, delays);
+            }
             await page.locator('[data-effect="stop"]').click();
             assert.equal(await page.locator('.live-stage-effect').count(), 0);
             if (theme === 'dark') {

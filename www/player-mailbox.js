@@ -128,13 +128,44 @@
         node.textContent = text;
         return node;
     }
-    function tournamentIcon(message) {
-        if (!message.type?.startsWith('tournament_')) return null;
+    function messageIconType(message) {
+        if (message.type === 'game_notice') {
+            if (message.action?.type === 'facebook') return 'facebook_follow';
+            if (message.action?.type === 'update') return 'android_update';
+        }
+        return message.type;
+    }
+    function messageIconSource(type, theme) {
+        if (type.startsWith('tournament_')) return window.getCanonicalTournamentTrophySource(theme);
+        if (type.startsWith('league_')) return window.ThemeQuarterlyLeagueRoom.source(theme, 'menu');
+        switch (type) {
+            case 'facebook_follow': return 'assets/auth/facebook-logo.png';
+            case 'android_update': return 'assets/auth/google-play-logo.png';
+            case 'leaderboard_record': return window.themeLeaderboard.asset('identity', theme);
+            case 'power_index_milestone': return window.themeStatisticsRoom.asset('power-index', theme);
+            case 'fire_streak_milestone':
+            case 'fire_streak_ended': return window.themeStatisticsRoom.asset('fire-streak', theme);
+            case 'friend_request':
+            case 'friend_accepted':
+            case 'friend_declined':
+            case 'referral_invite': return window.themeInviteFriend.asset('friend', theme);
+            case 'referral_reward': return window.themeStatisticsRoom.asset('ducat', theme);
+            case 'moderation_resolved':
+            case 'moderation_dismissed': {
+                const root = theme === 'dark' ? 'assets/green-soft-clay' : `assets/theme-packs/${theme}`;
+                return `${root}/canonical/global-chat-room-identity/global-chat-room-v1.png?v=1`;
+            }
+            default: return window.themeSettingsRoom.asset('room', theme);
+        }
+    }
+    let mailboxTheme;
+    function messageIcon(message) {
         const icon = document.createElement('img');
-        icon.className = 'player-mailbox-tournament-icon';
+        const type = messageIconType(message);
+        icon.className = 'player-mailbox-message-icon';
+        icon.dataset.mailboxIconType = type;
         icon.alt = ''; icon.setAttribute('aria-hidden', 'true'); icon.decoding = 'async';
-        icon.src = window.getCanonicalTournamentTrophySource?.()
-            || 'assets/green-soft-clay/canonical/tournament-awards/champion-trophy-v1.png?v=1';
+        icon.src = messageIconSource(type, mailboxTheme || window.themeStatisticsRoom.activeTheme());
         return icon;
     }
     let boundSocket;
@@ -191,8 +222,7 @@
             button.type = 'button';
             button.dataset.messageId = message.id;
             button.append(element('strong', subject(message)), element('time', timeText(message.createdAt)));
-            const icon = tournamentIcon(message);
-            if (icon) { button.prepend(icon); button.classList.add('has-tournament-icon'); }
+            button.prepend(messageIcon(message));
             const flags = document.createElement('div');
             flags.className = 'player-mailbox-row-flags';
             if (message.pinned) flags.append(element('span', label('pinned')));
@@ -229,8 +259,7 @@
 
     function renderDetail() {
         byId('subject').textContent = subject(selected);
-        const icon = tournamentIcon(selected);
-        if (icon) byId('subject').prepend(icon);
+        byId('subject').prepend(messageIcon(selected));
         byId('date').textContent = timeText(selected.createdAt);
         byId('body').textContent = messageBody(selected);
         byId('reference').textContent = selected.reference ? label('reference').replace('{0}', selected.reference) : '';
@@ -669,11 +698,12 @@
             return `${root}/canonical/player-mailbox/post-v1.png`;
         },
         applyTheme(theme) {
+            mailboxTheme = theme;
             const source = this.iconSource(theme);
             icons.forEach(icon => { if (icon.getAttribute('src') !== source) icon.src = source; });
-            room.querySelectorAll('.player-mailbox-tournament-icon').forEach(icon => {
-                icon.src = window.getCanonicalTournamentTrophySource?.(theme)
-                    || 'assets/green-soft-clay/canonical/tournament-awards/champion-trophy-v1.png?v=1';
+            room.querySelectorAll('[data-mailbox-icon-type]').forEach(icon => {
+                const source = messageIconSource(icon.dataset.mailboxIconType, theme);
+                if (icon.getAttribute('src') !== source) icon.src = source;
             });
         },
         navigate(screen) {

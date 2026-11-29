@@ -11,6 +11,12 @@ const WEDDING_BEAT = 60 / 144;
 const WEDDING_PICKUP = 0.045;
 // Transparent gaps between the eight shoes below row 330 of the 800 x 410 cast sprite.
 const WEDDING_SHOES = [0, 66, 174, 245, 350, 450, 574, 658, 800];
+// Ankle and sole rows in the cast artwork. Its screen-left shoes are already raised.
+const WEDDING_ANKLES = [348, 375, 346, 374, 350, 374, 346, 373];
+const WEDDING_SOLES = [380, 409, 379, 409, 387, 409, 380, 409];
+// Screen-left and screen-right foot offsets at each downbeat. Four counts out, four back.
+const WEDDING_STEPS = [[-28,-28],[-28,10],[9,10],[9,28],[28,28],
+    [-10,28],[-10,-9],[-28,-9],[-28,-28]];
 const THUNDER_STRIKE_SECONDS = 1.35;
 const THUNDER_GROW_SECONDS = 0.13;
 const THUNDER_COLORS = Object.freeze({ blue: '136, 195, 255', violet: '170, 151, 255', white: '244, 250, 255' });
@@ -28,7 +34,7 @@ const FIREWORK_SHOW = Object.freeze([
     { launch: 3.55, rise: 0.69, kind: 'ring', x: 0.74, y: 0.40, color: 2, finale: true },
     { launch: 3.81, rise: 0.74, kind: 'willow', x: 0.5, y: 0.25, color: 0, finale: true }
 ]);
-const DRAGON_JAW = Object.freeze({ upper: 0.55, throat: 0.65, lower: 0.78 });
+const DRAGON_JAW = Object.freeze({ upper: .675, throat: .745, lower: .845 });
 const NEON_PULSE_COLORS = Object.freeze({ cyan: '0, 244, 255', pink: '255, 40, 188', white: '245, 255, 255' });
 const DRONE_FORMATION = Object.freeze([
     { column: -1, row: 0, side: -1, entry: 0.19 },
@@ -69,7 +75,7 @@ class LiveEffectsStage {
         if (type === 'thunder') return { cloud: 'assets/effects/thunder-storm-v1/storm-cloud-v1.png' };
         if (type === 'cosmic_dust') return { flecks: 'assets/effects/cosmic-dust-v1/near-field.png' };
         if (type === 'dragon_fire') return {
-            head: 'assets/effects/dragon-projection-v2/visage.webp',
+            head: 'assets/effects/dragon-watermark-v3/emerald-head.webp',
             plume: 'assets/effects/dragon-projection-v2/plume.webp', flame: png('flame')
         };
         if (type === 'drones') return { drone: `assets/effects/drones-v1/${theme}-drone-v1.png` };
@@ -136,9 +142,10 @@ class LiveEffectsStage {
     }
 
     async start() {
-        // The scoring turn may already have advanced when the ship PNG finishes loading.
+        // The scoring turn may already have advanced when the effect artwork finishes loading.
         const player = window.app?.currentPlayerIdx;
-        const ufoTable = this.type === 'ufo_abduction' && ((Number.isInteger(player) && document.getElementById('ptable-' + player))
+        const pinTable = this.type === 'ufo_abduction' || this.type === 'dragon_fire';
+        const scoringTable = pinTable && ((Number.isInteger(player) && document.getElementById('ptable-' + player))
             || this.owner.getTargetTable?.() || document.querySelector('.player-table'));
         this.images = await LiveEffectsStage.preload(this.type, this.theme);
         if (this.stopped || document.hidden || this.theme !== this.owner.getGoldRainThemeId()) return this.stop();
@@ -147,7 +154,7 @@ class LiveEffectsStage {
             console.warn(`Effect component unavailable: ${this.type}/${this.theme}`);
             return this.stop();
         }
-        this.table = this.type === 'ufo_abduction' ? ufoTable : this.owner.getTargetTable?.() || document.querySelector('.player-table');
+        this.table = pinTable ? scoringTable : this.owner.getTargetTable?.() || document.querySelector('.player-table');
         this.overlay = document.createElement('div');
         this.overlay.className = 'live-stage-effect';
         this.overlay.dataset.effect = this.type;
@@ -771,6 +778,21 @@ class LiveEffectsStage {
         }));
     }
 
+    weddingStep(beat) {
+        const count = Math.floor(beat) % 8, phase = beat % 1;
+        const from = WEDDING_STEPS[count], to = WEDDING_STEPS[count + 1];
+        const travel = this.ease(phase);
+        const swing = Math.sin(Math.PI * phase) ** 2;
+        const tap = count % 4 === 3, direction = count < 4 ? 1 : -1;
+        const feet = from.map((x, i) => {
+            if (x === to[i]) return { x, lift: 0 };
+            return { x: x + (to[i]-x) * travel + (tap ? direction * 24 * swing : 0),
+                lift: swing * (tap ? 26 : count % 2 ? 14 : 19) };
+        });
+        return { feet, shift: (feet[0].x + feet[1].x) / 2,
+            bob: 3 * Math.cos(2 * Math.PI * phase), lean: direction * .014 * swing };
+    }
+
     wedding(t) {
         const c = this.ctx, { mid, floor, cast, width, hem } = this.weddingSet, calm = this.reduced;
         if (!calm) this.once('wedding-music', () => {
@@ -779,8 +801,6 @@ class LiveEffectsStage {
         });
         const beat = calm ? 6 : Math.max(0, (t - WEDDING_PICKUP) / WEDDING_BEAT);
         const entry = calm ? 1 : this.ease((beat + 0.1) / 1.6);
-        const step = calm ? 0 : Math.sin(beat * Math.PI / 4);
-        const hop = calm ? 0 : Math.sin(Math.PI * (beat % 1)) ** 2;
         const castH = cast * this.images.dancers.naturalHeight / this.images.dancers.naturalWidth;
         this.shade(0.30 * entry);
         // Unfurl the runner out from the centre, keeping its weave at full size.
@@ -793,19 +813,25 @@ class LiveEffectsStage {
                 floor - castH * 0.84 - horns * 0.22 - lift * 2, horns,
                 side * (0.07 + 0.075 * lift), entry, -side);
         }
-        c.save(); c.translate(mid + step * width * 0.044, floor + 1 - hop * Math.min(6, cast * 0.018));
-        c.transform(1, 0, -step * 0.034, 1 - hop * 0.012, 0, 0);
+        c.save(); c.translate(mid, floor + 1);
         if (calm) this.sprite(this.images.dancers, 0, -castH / 2, cast);
         else {
-            const castImage = this.images.dancers, unit = cast / 800;
-            c.translate(-cast / 2, -castH + (1 - entry) * 9); c.scale(unit, unit);
+            const castImage = this.images.dancers, unit = cast / 800, knee = 330, ground = 399;
+            const { feet, shift, bob, lean } = this.weddingStep(beat);
+            c.translate(-cast / 2, -ground * unit); c.scale(unit, unit);
             c.globalAlpha = this.alpha * entry;
-            c.drawImage(castImage, 0, 0, 800, 331, 0, 0, 800, 331);
+            c.translate(shift, bob);
+            c.save(); c.transform(1, 0, lean, 1, -lean * knee, 0);
+            c.drawImage(castImage, 0, 0, 800, knee + 1, 0, 0, 800, knee + 1); c.restore();
             for (let i = 0; i < 8; i++) {
                 const x = WEDDING_SHOES[i], w = WEDDING_SHOES[i + 1] - x;
-                const lift = Math.max(0, Math.sin(beat * Math.PI) * (i % 2 ? 1 : -1));
-                c.save(); c.translate(x, 330); c.transform(1, 0, lift * 0.16, 1 - lift * 0.16, 0, 0);
-                c.drawImage(castImage, x, 330, w, 80, 0, 0, w, 80); c.restore();
+                const foot = feet[i % 2], ankle = WEDDING_ANKLES[i], shin = ankle - knee;
+                // Only the shin bends. Cancel torso motion at the ankle to plant the supporting shoe.
+                const dx = foot.x - shift + (i % 2 ? -4 : 8);
+                const dy = ground - WEDDING_SOLES[i] - bob - foot.lift;
+                c.save(); c.translate(x, knee); c.transform(1, 0, dx / shin, 1 + dy / shin, 0, 0);
+                c.drawImage(castImage, x, knee, w, shin, 0, 0, w, shin); c.restore();
+                c.drawImage(castImage, x, ankle, w, 410 - ankle, x + dx, ankle + dy, w, 410 - ankle);
             }
         }
         c.restore();
@@ -1261,12 +1287,23 @@ class LiveEffectsStage {
     }
 
     prepareDragonBreath() {
-        const b = this.board, width = Math.min(b.width * 0.52, this.width * 0.48, this.height * 0.31, 206);
-        const cx = Math.max(width / 2, Math.min(this.width - width / 2, b.x + b.width * 0.47));
-        const top = Math.max(12, Math.min(this.height * 0.39 - width * 0.62, b.y + b.height * 0.08));
-        this.dragonLayout = { width, cx, top,
-            span: Math.min(this.width * 1.12, this.height * 0.94, b.width * 1.85),
-            run: Math.min(this.height * 0.59, Math.max(b.height * 0.93, this.height * 0.44)) };
+        const rect = this.table?.getBoundingClientRect();
+        const left = Math.max(0, rect?.left ?? 0), top = Math.max(0, rect?.top ?? 0);
+        const right = Math.min(this.width, rect?.right ?? 0), bottom = Math.min(this.height, rect?.bottom ?? 0);
+        if (right-left < 8 || bottom-top < 8) { this.dragonLayout = null; return; }
+        const old = this.dragonLayout;
+        if (old && old.left === left && old.right === right && old.boardTop === top && old.bottom === bottom
+            && old.vw === this.width && old.vh === this.height) return;
+        const w = right-left, h = bottom-top, width = Math.min(w * .98, h * .96);
+        const cx = left + w / 2, headTop = top + (h - width) * .43;
+        const shade = this.ctx.createRadialGradient(cx, headTop + width*.52, 0, cx, headTop + width*.52, width*.69);
+        shade.addColorStop(0, 'rgba(3,19,13,.32)');
+        shade.addColorStop(.68, 'rgba(3,19,13,.23)');
+        shade.addColorStop(1, 'rgba(3,19,13,0)');
+        this.dragonLayout = { width, cx, top:headTop, left, right, boardTop:top, bottom, shade,
+            vw:this.width, vh:this.height,
+            span: Math.min(this.width * 1.12, this.height * .94, w * 1.85),
+            run: Math.min(this.height * .59, Math.max(this.height * .22, this.height - headTop - width * DRAGON_JAW.throat)) };
         this.dragonPackets ||= Array.from({ length: 22 }, (_, i) => ({
             born: 1.5 + i * 0.113, tile: [0, 1, 2, 1, 0, 3, 2][i % 7],
             phase: this.seed(i + 61) * Math.PI * 2, side: this.seed(i + 95) * 2 - 1,
@@ -1279,10 +1316,6 @@ class LiveEffectsStage {
         for (const stream of [this.dragonPackets, this.dragonCinders]) {
             for (const item of stream) item.origin = this.dragonPose(item.born).mouth;
         }
-        this.dragonBounce = this.ctx.createLinearGradient(0, this.height * 0.38, 0, this.height);
-        this.dragonBounce.addColorStop(0, 'rgba(255,127,36,0)');
-        this.dragonBounce.addColorStop(0.7, 'rgba(255,128,35,0.12)');
-        this.dragonBounce.addColorStop(1, 'rgba(255,192,90,0.28)');
     }
 
     dragonPose(time) {
@@ -1290,9 +1323,9 @@ class LiveEffectsStage {
         const entry = this.reduced ? 1 : this.ease(t / 0.78), leave = this.reduced ? 0 : this.ease((t - 4.55) / 0.8);
         const inhale = this.ease((t - 0.67) / 0.74) * (1 - this.ease((t - 1.52) / 0.35));
         const breath = this.reduced ? 0.29 : this.ease((t - 1.5) / 0.2) * (1 - this.ease((t - 3.74) / 0.41));
-        const gape = 0.44 + inhale * 0.36 + breath * 0.56;
-        const size = l.width * (0.93 + 0.07 * entry - 0.035 * inhale);
-        const top = l.top + (1 - entry) * 7 + inhale * 3 - leave * 8;
+        const gape = .73 + inhale * .12 + breath * .27;
+        const size = l.width * (.99 + .01 * entry - .012 * inhale);
+        const top = l.top + (l.width - size) * .5;
         const mouth = { x: l.cx, y: top + size * (DRAGON_JAW.upper + (DRAGON_JAW.throat - DRAGON_JAW.upper) * gape) };
         return { size, top, mouth, entry, leave, breath, inhale, gape };
     }
@@ -1306,6 +1339,9 @@ class LiveEffectsStage {
     }
 
     fire(time) {
+        // Follow the actual sheet during scrolling or pager transitions without moving the game view.
+        this.prepareDragonBreath();
+        if (!this.dragonLayout) return;
         const t = this.reduced ? 2 : time, c = this.ctx, l = this.dragonLayout, j = DRAGON_JAW;
         const { size, top, mouth, entry, leave, breath, inhale, gape } = this.dragonPose(t);
         this.overlay.dataset.dragonPhase = this.reduced ? 'holding' : t < 0.8 ? 'arrival'
@@ -1313,28 +1349,28 @@ class LiveEffectsStage {
         if (!this.reduced && t >= 0.6) this.once('dragon-breath', () => {
             if (t < 1.65) this.dragonAudioCleanup = window.app?.soundMgr?.dragonBreath?.(Math.max(0, 1.5 - t));
         });
-        c.fillStyle = this.rgba('5, 13, 20', this.alpha * (this.reduced ? 0.32 : 0.45 + 0.18 * breath));
-        c.fillRect(0, 0, this.width, this.height);
-
-        // Deform only the mouth band. Its sampled throat and the emission point share the same transform.
         const head = this.images.head, sw = head.naturalWidth, sh = head.naturalHeight;
         const visible = entry * (1 - leave), mid = (j.lower - j.upper) * gape;
-        c.save(); c.translate(l.cx - size / 2, top);
-        c.globalAlpha = this.alpha * visible * (0.75 - 0.13 * breath);
+        // Only flame may pass the sheet edges; shade and engraved face share this clip.
+        c.save(); c.beginPath(); c.rect(l.left, l.boardTop, l.right-l.left, l.bottom-l.boardTop); c.clip();
+        c.globalAlpha = this.alpha * visible; c.fillStyle = l.shade;
+        c.fillRect(l.left, l.boardTop, l.right-l.left, l.bottom-l.boardTop);
+        c.translate(l.cx - size / 2, top);
+        c.globalAlpha *= .35 - .04 * breath;
         const band = (a, b, y, h) => c.drawImage(head, 0, a * sh, sw, (b - a) * sh, 0, y * size, size, h * size);
         band(0, j.upper, 0, j.upper);
         band(j.upper, j.lower, j.upper, mid);
         band(j.lower, 1, j.upper + mid, 1 - j.lower);
         c.restore();
-        this.glow(mouth.x, mouth.y, size * (0.055 + inhale * 0.11 + 0.09 * breath),
-            '255, 156, 56', visible * (0.10 + 0.45 * inhale + 0.75 * breath));
+        this.glow(mouth.x, mouth.y, size * (.024 + inhale * .044 + .04 * breath),
+            '255, 170, 76', visible * (.05 + .22 * inhale + .36 * breath));
 
         if (breath > 0) {
             const root = this.dragonProjection(mouth, 0.59);
             const dx = root.x - mouth.x, dy = root.y - mouth.y;
             c.save(); c.translate(mouth.x, mouth.y); c.rotate(Math.atan2(dy, dx) + Math.PI / 2);
-            c.globalAlpha = this.alpha * breath * 0.9;
-            const w = size * (0.18 + 0.09 * breath), h = Math.hypot(dx, dy) * (0.7 + 0.3 * breath);
+            c.globalAlpha = this.alpha * breath * .48;
+            const w = size * (.10 + .046 * breath), h = Math.hypot(dx, dy) * (.7 + .3 * breath);
             c.drawImage(this.images.flame, -w / 2, -h, w, h);
             c.restore();
         }
@@ -1350,7 +1386,7 @@ class LiveEffectsStage {
             const fadeAt = 0.79 + crest * 0.095;
             const opacity = this.ease(u / 0.12) * (1 - this.ease((u - fadeAt) / (1 - fadeAt)));
             c.save(); c.translate(point.x, point.y); c.rotate(p.turn + 0.43 * u * Math.sin(p.phase));
-            c.scale(p.flip, 1); c.globalAlpha = this.alpha * opacity * (this.reduced ? 0.38 : 0.87);
+            c.scale(p.flip, 1); c.globalAlpha = this.alpha * opacity * (this.reduced ? .20 : .48 - .18 * this.ease(u));
             c.drawImage(this.images.plume, (p.tile % 2) * 320, Math.floor(p.tile / 2) * 320, 320, 320,
                 -point.size / 2, -point.size / 2, point.size, point.size);
             c.restore();
@@ -1360,12 +1396,7 @@ class LiveEffectsStage {
             if (u <= 0 || u >= 1) continue;
             const p = this.dragonProjection(ember.origin, u, ember.side * 2.7, ember.phase);
             const radius = 0.65 + u * u * 2.7;
-            this.dot(p.x, p.y - u * u * l.run * 0.16, radius, '255, 205, 94', Math.sin(u * Math.PI) * 0.94);
-        }
-        if (!this.reduced && t > 3.4 && t < 4.65) {
-            c.save(); c.fillStyle = this.dragonBounce;
-            c.globalAlpha = this.alpha * this.ease((t - 3.4) / 0.58) * (1 - this.ease((t - 4.16) / 0.49));
-            c.fillRect(0, 0, this.width, this.height); c.restore();
+            this.dot(p.x, p.y - u * u * l.run * 0.16, radius, '255, 205, 94', Math.sin(u * Math.PI) * .48);
         }
     }
 

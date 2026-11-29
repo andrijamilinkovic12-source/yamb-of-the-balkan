@@ -13,6 +13,8 @@ const output = 'tmp/dragon-projection-preview';
             page.on('pageerror', e => errors.push(e.message));
             await page.addInitScript(() => localStorage.setItem('yamb_sound', 'false'));
             await page.goto(base + '/qa/theme-live-effects-review.html?effect=dragon_fire&sound=1&theme=' + theme);
+            if (theme === 'light') await page.addStyleTag({content:
+                '.qa-board {background:#f2eadc} .qa-board-grid span {background:#fffaf1;color:#302a26}'});
             await page.waitForFunction(() => window.qaFx?.fx.stageScene?.dragonLayout);
             const frame = async ms => page.evaluate(t => {
                 const s = qaFx.fx.stageScene, c = s.ctx;
@@ -20,29 +22,35 @@ const output = 'tmp/dragon-projection-preview';
                 s.startedAt = 0; s.lastFrame = -100; s.frame(t); cancelAnimationFrame(s.raf);
                 const pose = s.dragonPose(t / 1000), { data } = c.getImageData(0, 0, s.canvas.width, s.canvas.height);
                 const sy = c.getTransform().d, mouthY = Math.floor(pose.mouth.y * sy);
-                let green = 0, distant = 0, near = 0, deepest = 0, outsideBoard = 0;
+                let green = 0, distant = 0, near = 0, deepest = 0, outsideBoard = 0, outsideAlpha = 0, peakAlpha = 0;
                 for (let y = 0; y < s.canvas.height; y += 2) for (let x = 0; x < s.canvas.width; x += 2) {
                     const k = 4 * (y * s.canvas.width + x);
+                    const a = data[k+3];
+                    if (x < Math.floor(s.board.x * sy) || x >= Math.ceil(s.board.right * sy)
+                        || y < Math.floor(s.board.y * sy) || y >= Math.ceil(s.board.bottom * sy)) outsideAlpha=Math.max(outsideAlpha,a);
+                    peakAlpha=Math.max(peakAlpha,a);
+                    if (a < 12) continue;
                     if (y < mouthY && data[k + 1] > 70 && data[k + 1] > data[k] * 1.08) green++;
                     if (data[k] < 105 || data[k] < data[k + 2] * 1.7) continue;
                     if (y >= mouthY && y < mouthY + 35 * sy) distant++;
                     if (x < s.board.x * sy || x > s.board.right * sy || y > s.board.bottom * sy) outsideBoard++;
                     if (y > mouthY + s.dragonLayout.run * sy * 0.28) { near++; deepest = y; }
                 }
-                return { green, distant, near, deepest, outsideBoard, phase: s.overlay.dataset.dragonPhase,
+                return { green, distant, near, deepest, outsideBoard, outsideAlpha, peakAlpha, phase: s.overlay.dataset.dragonPhase,
                     head: s.images.head.naturalWidth, atlas: s.images.plume.naturalWidth };
             }, ms);
             const breatheIn = await frame(1290);
-            assert.equal(breatheIn.head, 384); assert.equal(breatheIn.atlas, 640);
-            assert(breatheIn.green > 120 && !breatheIn.near);
+            assert.equal(breatheIn.head, 704); assert.equal(breatheIn.atlas, 640);
+            assert(breatheIn.green > 500 && !breatheIn.near && breatheIn.outsideAlpha===0, JSON.stringify(breatheIn));
+            assert(breatheIn.peakAlpha < 165, 'Grid must show through both the shade and the face');
             await page.screenshot({ path: output + '/' + theme + '-inhale.png' });
             const far = await frame(1640), peak = await frame(2670), next = await frame(2800);
-            assert(peak.green > 120 && peak.distant > 30, 'The face and the mouth remain readable');
+            assert(peak.green > 500 && peak.distant > 30, JSON.stringify(peak));
             assert(peak.near > 220 && peak.near > far.near + 200);
             assert(peak.deepest !== next.deepest || peak.near !== next.near);
             await page.screenshot({ path: output + '/' + theme + '-breath.png' });
             const crest = await frame(4160);
-            assert(crest.near > peak.near && crest.outsideBoard > 40, 'The last curl clears the edge of the board');
+            assert(crest.near > peak.near && crest.outsideBoard > 40, JSON.stringify({crest,peak}));
             await page.screenshot({ path: output + '/' + theme + '-crest.png' });
             const end = await frame(5210); assert.equal(end.phase, 'exit'); assert.equal(end.near, 0);
             await page.locator('[data-effect="stop"]').click(); assert.equal(await page.locator('.live-stage-effect').count(), 0);
