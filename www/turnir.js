@@ -144,7 +144,8 @@ class TournamentManager {
     }
 
     canJoinReadiness() {
-        return !this.currentTournamentReliability()?.blocked && (this.readinessCore()?.canRegister(this.state, this.tournamentNow()) || false);
+        const core = this.readinessCore(), at = this.tournamentNow();
+        return !this.currentTournamentReliability()?.blocked && !!(core?.canRegister(this.state, at) || core?.canJoinAndStart(this.state, at));
     }
 
     tournamentProtocolFields() {
@@ -491,7 +492,8 @@ class TournamentManager {
                     this.tr('tourney_readiness_action', 'Potvrdite spremnost za turnir'));
             } else if (player) {
                 showBadge('var(--text-muted)', 'none', false,
-                    this.tr('tourney_readiness_waiting', 'Čekamo potvrde ostalih igrača'));
+                    this.readinessCore().canJoinAndStart(this.state, this.tournamentNow())
+                        ? tt('tourney_final_seat_wait') : this.tr('tourney_readiness_waiting', 'Čekamo potvrde ostalih igrača'));
             } else if (this.canJoinReadiness()) {
                 showBadge('var(--success)', 'none', false, this.tr('tourney_badge_open', 'Turnir prima prijave'));
             } else hideBadge();
@@ -1916,11 +1918,12 @@ class TournamentManager {
         const confirmed = core.isReady(player);
         const pending = player && session && !confirmed;
         const canJoin = this.canJoinReadiness();
+        const finalSeat = core.canJoinAndStart(this.state, this.tournamentNow());
         const reliability = this.currentTournamentReliability();
         const working = this.pendingReadiness || this.pendingUnregister || this.pendingRegistration;
         const title = session ? text('tourney_readiness_title') : text('tourney_readiness_registration');
         const receipt = this.readinessAttemptStatus(player);
-        const summary = receipt ? text(receipt) : pending ? text('tourney_readiness_action')
+        const summary = finalSeat && confirmed ? text('tourney_final_seat_wait') : receipt ? text(receipt) : pending ? text('tourney_readiness_action')
             : confirmed ? text('tourney_readiness_confirmed_wait')
             : player ? text('tourney_readiness_registered_wait') : text('tourney_readiness_rules');
         const deadline = pending ? Number(player.readyDeadlineAt) : 0;
@@ -1928,7 +1931,7 @@ class TournamentManager {
         const action = pending
             ? `<button type="button" class="btn-menu btn-primary tourney-readiness-confirm" ${working ? 'disabled' : ''} onclick="app.tournamentManager.confirmReadiness()">${text(this.pendingReadiness ? 'tourney_readiness_sending' : 'tourney_readiness_confirm')}</button>`
             : !player
-                ? `<button type="button" class="btn-menu btn-primary tourney-readiness-confirm" ${!canJoin || working ? 'disabled' : ''} onclick="app.tournamentManager.registerPlayer()">${text(reliability?.blocked ? 'tourney_reliability_blocked_button' : canJoin ? 'tourney_register_me' : 'tourney_readiness_waiting')}${canJoin ? `<span>${TOURNEY_ENTRY_FEE} ${dukatIconHtml()}</span>` : ''}</button>`
+                ? `<button type="button" class="btn-menu btn-primary tourney-readiness-confirm" ${!canJoin || working ? 'disabled' : ''} onclick="app.tournamentManager.registerPlayer()">${text(reliability?.blocked ? 'tourney_reliability_blocked_button' : finalSeat ? 'tourney_final_seat_join' : canJoin ? 'tourney_register_me' : 'tourney_readiness_waiting')}${canJoin ? `<span>${TOURNEY_ENTRY_FEE} ${dukatIconHtml()}</span>` : ''}</button>`
                 : '';
         container.innerHTML = `
             <section class="tourney-readiness">
@@ -2132,6 +2135,7 @@ class TournamentManager {
         const fee = TOURNEY_ENTRY_FEE;
         const expectedCycle = this.hasReadinessPolicy() ? this.state.registrationCycleId : null;
         const expectedTournament = this.getSafeTournamentNumber();
+        const joinAndStart = this.readinessCore()?.canJoinAndStart(this.state, this.tournamentNow()) === true;
         let currentBalance = parseInt(localStorage.getItem('yamb_dukati')) || 0;
 
         if (currentBalance < fee) {
@@ -2147,6 +2151,12 @@ class TournamentManager {
         let acceptedRules = false;
         try {
             acceptedRules = await this.confirmTournamentParticipationRules(fee);
+            if (acceptedRules && joinAndStart) {
+                acceptedRules = await this.app.modal.confirm(this.escape(tt('tourney_final_seat_consent').replace('{0}', String(fee))), {
+                    title: tt('tourney_readiness_title'), okText: tt('tourney_final_seat_join'),
+                    cancelText: tt('tourney_participation_rules_decline'), contextClass: 'tournament'
+                });
+            }
         } finally {
             this.registrationRulesPromptOpen = false;
         }
@@ -2155,7 +2165,8 @@ class TournamentManager {
 
         if (Boolean(expectedCycle) !== this.hasReadinessPolicy()
             || expectedTournament !== this.getSafeTournamentNumber()
-            || (expectedCycle && expectedCycle !== this.state.registrationCycleId)) {
+            || (expectedCycle && (expectedCycle !== this.state.registrationCycleId
+                || joinAndStart !== this.readinessCore().canJoinAndStart(this.state, this.tournamentNow())))) {
             this.app.modal.alert(this.tr('tourney_readiness_stale', 'Prijava ili rok su promenjeni. Proverite novo stanje turnira.'));
             return;
         }
@@ -2191,7 +2202,8 @@ class TournamentManager {
             tournamentRulesVersion: TOURNEY_PARTICIPATION_RULES_VERSION
         };
         if (this.hasReadinessPolicy()) {
-            const key = 'yamb_tourney_entry_' + this.app.playerId + '_' + this.state.registrationCycleId;
+            const key = 'yamb_tourney_entry_' + this.app.playerId + '_' + this.state.registrationCycleId + (joinAndStart ? '_start' : '');
+            if (joinAndStart) playerData.joinAndStart = true;
             const requestId = localStorage.getItem(key) || (window.crypto?.randomUUID?.()
                 || ('entry_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2)));
             localStorage.setItem(key, requestId);

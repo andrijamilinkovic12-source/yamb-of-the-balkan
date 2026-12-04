@@ -99,6 +99,11 @@
         return (state?.players || []).filter(isReady).length;
     }
 
+    function canJoinAndStart(state, at) {
+        return isPrestart(state) && state.status === 'confirmation' && state.tournamentNumber >= 13
+            && state.players.length === 7 && countReady(state) === 7 && at < Number(state.readiness?.expiresAt);
+    }
+
     function hasDetailedReceipts(edition) {
         return Number.isSafeInteger(edition) && edition >= 13;
     }
@@ -122,5 +127,5 @@
     }
 
     return { VERSION, CONFIRMATION_MS, SESSION_MS, TIME_ZONE, addActiveMs, activeMsBetween,
-        windowAt, isManaged, isPrestart, isReady, canRegister, countReady, hasDetailedReceipts, refundExplanation };
+        windowAt, isManaged, isPrestart, isReady, canRegister, canJoinAndStart, countReady, hasDetailedReceipts, refundExplanation };
 });

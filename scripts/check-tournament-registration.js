@@ -136,5 +136,22 @@ async function verifyReadinessReceipt() {
     ui.app.playerId = 'p';
     player.readyConfirmedAt = at;
     assert.equal(ui.readinessAttemptStatus(player), 'tourney_readiness_saved', 'late server snapshot overrides timeout');
+    const actions = [];
+    seen.set('yamb_dukati', '5500');
+    ui.state.players = Array.from({length:7}, (_, i) => ({id:'ready-' + i, readyConfirmedAt:at}));
+    ui.state.readiness.expiresAt = at + 60000;
+    ui.app.soundMgr = {click() {}};
+    ui.calculateMyPI = () => 0;
+    ui.confirmTournamentParticipationRules = async () => true;
+    ui.app.socket.emit = (event, data) => actions.push({event, data});
+    ui.app.modal.confirm = async () => false;
+    await ui.registerPlayer();
+    assert.equal(actions.length, 0, 'declining immediate start sends no payment request');
+    ui.app.modal.confirm = async () => true;
+    await ui.registerPlayer();
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].event, 'tourney_register');
+    assert.equal(actions[0].data.joinAndStart, true);
+    assert.equal(actions[0].data.cycleId, 'cycle');
 }
 verifyReadinessReceipt().catch(error => { console.error(error); process.exitCode = 1; });

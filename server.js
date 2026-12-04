@@ -16559,6 +16559,7 @@ io.on('connection', (socket) => {
                 const serverPi = await calculateTournamentPi(uid, playerData?.pi);
                 const result = await runTournamentReadinessCommand('register', {
                     uid, cycleId: playerData?.cycleId, requestId: playerData?.entryRequestId,
+                      joinAndStart: playerData?.joinAndStart === true,
                     policyVersion: playerData?.readinessPolicyVersion, accepted: playerData?.readinessPolicyAccepted,
                     clientProtocol: playerData?.clientProtocol, reliabilityRulesAccepted: playerData?.reliabilityRulesAccepted,
                     player: { name: sanitizeTournamentName(socket.playerName || playerData?.name),
