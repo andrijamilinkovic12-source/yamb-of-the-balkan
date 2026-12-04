@@ -9,16 +9,18 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         const scene = new h.Stage(h.owner, 'fireworks');
         await scene.start();
         const shells = scene.fireworkShells;
-        assert.equal(scene.images.blooms.src, 'assets/effects/fireworks-blooms-v1/blooms.png');
+        assert.equal(scene.images.blooms.src, `assets/effects/fireworks-themed-v1/${theme}.png?v=3`);
         assert.equal(new Set(shells.map(shell => shell.slot)).size, 4, 'Four distinct original burst silhouettes');
         assert.equal(shells.length, 9);
         assert.equal(new Set(shells.map(shell => shell.kind)).size, 3);
         assert.equal(new Set(shells.flatMap(shell => shell.particles.map(particle => particle.color))).size, 5);
         assert.equal(shells.filter(shell => shell.finale).length, 3);
         assert(shells.every(shell => shell.launch + shell.rise + shell.duration <= 6.81), 'Every particle gets its full lifetime');
-        assert(shells.every(shell => shell.particles.length <= (width <= 760 ? 27 : 46)), 'PNG carries the fine details');
+        assert(shells.every(shell => shell.particles.length <= (width <= 760 ? 13 : 20)), 'Only a few live embers');
+        const leadRatio = shells.at(-1).radius / Math.max(shells.at(-2).radius, shells.at(-3).radius);
+        assert(leadRatio > 1.15 && leadRatio < 1.45, 'The central crown should not dwarf the sides');
         assert(shells.every(shell => shell.x - shell.radius >= 10 && shell.x + shell.radius <= width - 10
-            && shell.y - shell.radius * [1.02, 0.98, 0.49, 0.8][shell.slot] >= 10), 'Burst pivots and expansion fit');
+            && shell.y - shell.radius * [1.02, 0.98, 0.90, 0.8][shell.slot] >= 10), 'Burst pivots and expansion fit');
         const serialized = JSON.stringify(shells);
         const key = width + 'x' + height;
         if (references.has(key)) assert.equal(serialized, references.get(key), 'All themes share the exact fireworks choreography');
@@ -30,16 +32,18 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         const particle = sphere.particles.find(spark => spark.vx > 0.5);
         const dx = (from, to) => scene.fireworkPoint(sphere, particle, to)[0] - scene.fireworkPoint(sphere, particle, from)[0];
         assert(dx(0.2, 0.4) > dx(1, 1.2), 'Air resistance slows the expanding sparks');
-        const atlas = scene.fireworkAtlas, contexts = h.contexts.length;
+        const atlas = scene.images.blooms, contexts = h.contexts.length;
         h.step(0); h.step(900); h.step(1800); h.step(3500); h.step(4700);
         assert.equal(scene.overlay.dataset.fireworksPhase, 'finale');
         const bloomDraws = scene.ctx.calls.filter(call => call[0] === 'drawImage' && call[1] === scene.images.blooms);
         assert(bloomDraws.some(call => call[3] === 0) && bloomDraws.some(call => call[3] === 320),
             'Live animation draws both layers of the PNG');
+        assert(bloomDraws.some(call => call[3] === 640) && !bloomDraws.some(call => call[3] > 640),
+            'Live embers use the themed round sprite without star flashes');
         assert(Number(scene.overlay.dataset.activeBursts) >= 3);
         assert.equal(h.contexts.length, contexts, 'Animation frames reuse the spark atlas');
         h.setViewport(360, 780); scene.resize();
-        assert.equal(scene.fireworkAtlas, atlas);
+        assert.equal(scene.images.blooms, atlas);
         h.step(6600); assert.equal(scene.overlay.dataset.fireworksPhase, 'embers');
         h.step(6900); assert.equal(scene.overlay.dataset.activeBursts, '0');
         h.step(7000);

@@ -2,18 +2,21 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require(process.env.YAMB_PLAYWRIGHT_PATH || 'playwright');
 const base = process.env.GREEN_QA_BASE_URL || 'http://127.0.0.1:3130';
-const output = 'tmp/fireworks-blooms-preview';
+const output = 'tmp/fireworks-open-palm';
+const themes = require('../docs/theme-definitions.json').themes.map(t => t.id);
 
 (async () => {
     fs.mkdirSync(output, { recursive: true });
     const browser = await chromium.launch({ channel: 'msedge' });
     try {
-        for (const [theme, width, height] of [['dark', 390, 844], ['light', 1280, 800], ['neon', 320, 480]]) {
+        const signatures = new Set();
+        for (const [index, theme] of themes.entries()) {
+            const [width, height] = [[390, 844], [1280, 800], [320, 480]][index % 3];
             const page = await browser.newPage({ viewport: { width, height } }), errors = [];
             page.on('pageerror', e => errors.push(e.message));
             await page.addInitScript(() => localStorage.setItem('yamb_sound', 'false'));
             await page.goto(base + '/qa/theme-live-effects-review.html?effect=fireworks&sound=1&theme=' + theme);
-            await page.waitForFunction(() => window.qaFx?.fx.stageScene?.fireworkAtlas);
+            await page.waitForFunction(() => window.qaFx?.fx.stageScene?.fireworkShells?.length);
             const frames = await page.evaluate(() => {
                 const s = qaFx.fx.stageScene, ctx = s.ctx;
                 cancelAnimationFrame(s.raf); clearTimeout(s.timer);
@@ -21,23 +24,53 @@ const output = 'tmp/fireworks-blooms-preview';
                     s.lastFrame = -100; s.startedAt = 0; s.frame(time); cancelAnimationFrame(s.raf);
                     return ctx.getImageData(0, 0, s.canvas.width, s.canvas.height).data;
                 };
+                const first = s.fireworkShells.find(shell => shell.slot === 2);
+                const onset = (first.launch + first.rise) * 1000;
+                const early = draw(onset + 100), opening = draw(onset + 500);
+                let centralMotion = 0;
+                const {a: scaleX, d: scaleY} = ctx.getTransform();
+                for (let y = Math.floor((first.y - first.radius*.5)*scaleY); y < (first.y+first.radius*.5)*scaleY; y++) {
+                    for (let x = Math.floor((first.x-first.radius*.55)*scaleX); x < (first.x+first.radius*.55)*scaleX; x++) {
+                        const k = (y*s.canvas.width+x)*4;
+                        if (Math.abs(early[k+1]-opening[k+1]) > 25) centralMotion++;
+                    }
+                }
                 const a = draw(4750), b = draw(5010);
                 const regions = s.fireworkShells.slice(-3).map(({x, y, radius}) => {
                     let bright = 0, moving = 0;
                     const {a: sx, d: sy} = ctx.getTransform();
-                    for (let j = Math.floor((y - radius * 0.22) * sy); j < (y + radius * 0.56) * sy; j++) {
-                        for (let i = Math.floor((x - radius * 0.55) * sx); i < (x + radius * 0.55) * sx; i++) {
+                    for (let j = Math.floor((y - radius * 0.68) * sy); j < (y + radius * 0.78) * sy; j++) {
+                        for (let i = Math.floor((x - radius * 0.84) * sx); i < (x + radius * 0.84) * sx; i++) {
                             const k = 4 * (j * s.canvas.width + i);
-                            if (Math.max(b[k], b[k + 1], b[k + 2]) > 100) bright++;
+                            // A sparse ring leaves its previous pixels empty as it expands.
+                            if (Math.max(a[k], a[k + 1], a[k + 2], b[k], b[k + 1], b[k + 2]) > 100) bright++;
                             if (Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) > 40) moving++;
                         }
                     }
                     return [bright, moving];
                 });
-                return { size: [s.images.blooms.naturalWidth, s.images.blooms.naturalHeight], regions };
+                const img = s.images.blooms, probe = document.createElement('canvas');
+                probe.width = probe.height = 28;
+                const p = probe.getContext('2d');
+                p.drawImage(img, 0, 0, 320, 320, 0, 0, 28, 28);
+                const silhouette = Array.from(p.getImageData(0, 0, 28, 28).data)
+                    .filter((_, n) => n % 4 === 3).map(v => Math.floor(v / 24)).join(',');
+                p.clearRect(0, 0, 28, 28);
+                p.drawImage(img, 320, 0, 320, 320, 0, 0, 28, 28);
+                const center = p.getImageData(12, 12, 4, 4).data;
+                const openCenter = !center.some((v, i) => i % 4 === 3 && v > 10);
+                const loaded = performance.getEntriesByType('resource')
+                    .map(r => new URL(r.name).pathname).filter(path => path.includes('/fireworks-themed-v1/'));
+                return { size: [img.naturalWidth, img.naturalHeight], regions, silhouette, loaded, openCenter, centralMotion };
             });
-            assert.deepEqual(frames.size, [1280, 640]);
-            assert(frames.regions.every(([bright, moving]) => bright > 120 && moving > 100));
+            assert.deepEqual(frames.size, [1280, 672]);
+            assert(frames.openCenter, theme + ' ring centre should stay open');
+            assert(frames.centralMotion > 100, theme + ' first central burst must visibly open');
+            assert.deepEqual([...new Set(frames.loaded)], [`/assets/effects/fireworks-themed-v1/${theme}.png`]);
+            assert(!signatures.has(frames.silhouette), theme + ' must have distinct crown geometry');
+            signatures.add(frames.silhouette);
+            assert(frames.regions.every(([bright, moving]) => bright > 120 && moving > 100),
+                theme + ' finale visibility/motion: ' + JSON.stringify(frames.regions));
             await page.screenshot({ path: output + '/' + theme + '-finale.png' });
             await page.locator('[data-effect="stop"]').click();
             assert.equal(await page.locator('.live-stage-effect').count(), 0);

@@ -20,9 +20,9 @@ const WEDDING_STEPS = [[-28,-28],[-28,10],[9,10],[9,28],[28,28],
 const THUNDER_STRIKE_SECONDS = 1.35;
 const THUNDER_GROW_SECONDS = 0.13;
 const THUNDER_COLORS = Object.freeze({ blue: '136, 195, 255', violet: '170, 151, 255', white: '244, 250, 255' });
-const FIREWORK_COLORS = Object.freeze(['255, 198, 83', '255, 91, 111', '82, 224, 245', '129, 239, 158', '244, 249, 255']);
+const FIREWORK_TILE = 320;
 const FIREWORK_CRACKLES = Object.freeze([0.32, 0.57, 0.84]);
-const FIREWORK_PIVOTS = Object.freeze([[0.502, 0.51], [0.52, 0.49], [0.5, 0.245], [0.49, 0.4]]);
+const FIREWORK_PIVOTS = Object.freeze([[0.502, 0.51], [0.52, 0.49], [0.5, 0.45], [0.49, 0.4]]);
 const FIREWORK_SHOW = Object.freeze([
     { launch: 0, rise: 0.72, kind: 'sphere', x: 0.28, y: 0.29, color: 1 },
     { launch: 0.52, rise: 0.7, kind: 'ring', x: 0.72, y: 0.28, color: 2 },
@@ -66,7 +66,7 @@ class LiveEffectsStage {
         const root = 'assets/effects/stage-v1/';
         const png = name => root + name + '.png?v=1';
         if (type === 'ice_age') return { frost: png('frost-corner') };
-        if (type === 'fireworks') return { blooms: 'assets/effects/fireworks-blooms-v1/blooms.png' };
+        if (type === 'fireworks') return { blooms: `assets/effects/fireworks-themed-v1/${theme}.png?v=3` };
         if (type === 'balkan') {
             const pack = theme === 'dark' ? 'assets/green-soft-clay' : `assets/theme-packs/${theme}`;
             return { trumpet: pack + '/canonical/treasury-effect-previews/preview-wedding-v1.png',
@@ -851,34 +851,16 @@ class LiveEffectsStage {
 
     prepareFireworks() {
         this.fireworkAudioCleanups ||= new Set();
-        if (!this.fireworkAtlas) {
-            const atlas = this.fireworkAtlas = document.createElement('canvas');
-            atlas.width = FIREWORK_COLORS.length * 32; atlas.height = 64;
-            const c = atlas.getContext('2d');
-            FIREWORK_COLORS.forEach((color, index) => {
-                const x = index * 32 + 16;
-                const glow = c.createRadialGradient(x, 16, 0, x, 16, 15);
-                glow.addColorStop(0, 'rgba(255,255,255,1)');
-                glow.addColorStop(0.2, this.rgba(color, 0.98));
-                glow.addColorStop(0.48, this.rgba(color, 0.3));
-                glow.addColorStop(1, this.rgba(color, 0));
-                c.fillStyle = glow; c.fillRect(index * 32, 0, 32, 32);
-                c.fillStyle = this.rgba(color, 1);
-                c.beginPath(); c.moveTo(x, 35); c.lineTo(x + 1.8, 46);
-                c.lineTo(x + 12, 48); c.lineTo(x + 1.8, 50);
-                c.lineTo(x, 61); c.lineTo(x - 1.8, 50); c.lineTo(x - 12, 48);
-                c.lineTo(x - 1.8, 46); c.closePath(); c.fill();
-            });
-        }
         this.fireworkShells = FIREWORK_SHOW.map((cue, index) => {
             const stageWidth = Math.min(this.width, this.height * 1.3);
             const x = this.width * 0.5 + (cue.x - 0.5) * stageWidth, y = cue.y * this.height;
             const willow = cue.kind === 'willow', ring = cue.kind === 'ring';
             const duration = willow ? 2.25 : ring ? 1.85 : 1.75;
             const slot = willow ? 2 : ring ? 1 : cue.color === 3 || cue.color === 2 ? 3 : 0;
-            const count = this.reduced ? 0 : Math.round((this.mobile ? 20 : 34) * (willow ? 1.35 : 1));
-            const radius = Math.max(12, Math.min(stageWidth * (cue.finale && willow ? 0.44 : 0.32),
-                this.height * (willow ? 0.36 : 0.26), x - 12, this.width - x - 12,
+            const count = this.reduced ? 0 : Math.round((this.mobile ? 10 : 16) * (willow ? 1.25 : 1));
+            const relativeRadius = cue.finale ? (willow ? .27 : .20) : (willow ? .26 : .25);
+            const radius = Math.max(12, Math.min(stageWidth * relativeRadius,
+                this.height * (willow ? 0.25 : cue.finale ? 0.19 : 0.23), x - 12, this.width - x - 12,
                 (y - 12) / (2 * FIREWORK_PIVOTS[slot][1])));
             const particles = Array.from({ length: count }, (_, j) => {
                 const seed = this.seed(index * 991 + j + 11);
@@ -890,16 +872,14 @@ class LiveEffectsStage {
                 return {
                     vx: ring ? vx * 0.95 - vy * 0.3 : vx,
                     vy: ring ? vx * 0.3 + vy * 0.95 : vy,
-                    ttl: duration * (0.83 + this.seed(j + index * 79 + 23) * 0.17),
+                    ttl: duration * (0.67 + this.seed(j + index * 79 + 23) * 0.33),
                     color: willow ? (j % 11 ? 0 : 4) : j % 8 ? cue.color : 4,
-                    size: 2.8 + seed * 3.1,
-                    glint: j % 23 === 0,
-                    phase: this.seed(j + index * 47 + 14) * Math.PI * 2
+                    size: 2.5 + seed * 2.8
                 };
             });
             return { ...cue, index, x, y, slot, radius, particles, duration,
                 drag: willow ? 1.35 : ring ? 2.2 : 1.9,
-                gravity: Math.min(this.height * (willow ? 0.105 : ring ? 0.025 : 0.044), willow ? 85 : ring ? 20 : 36) };
+                gravity: Math.min(this.height * (willow ? 0.062 : ring ? 0.025 : 0.044), willow ? 48 : ring ? 20 : 36) };
         });
     }
 
@@ -909,10 +889,11 @@ class LiveEffectsStage {
             shell.y + spark.vy * shell.radius * travel + 0.5 * shell.gravity * age * age];
     }
 
-    fireworkSpark(x, y, size, color, alpha, star = false) {
+    fireworkSpark(x, y, size, color, alpha) {
         const c = this.ctx, previousAlpha = c.globalAlpha;
         c.globalAlpha = this.alpha * alpha;
-        c.drawImage(this.fireworkAtlas, color * 32, star ? 32 : 0, 32, 32, x - size / 2, y - size / 2, size, size);
+        c.drawImage(this.images.blooms, color * 32, FIREWORK_TILE * 2, 32, 32,
+            x - size / 2, y - size / 2, size, size);
         c.globalAlpha = previousAlpha;
     }
 
@@ -924,7 +905,8 @@ class LiveEffectsStage {
     fireworkBloom(shell, life) {
         const c = this.ctx, [px, py] = FIREWORK_PIVOTS[shell.slot];
         const u = life / shell.duration, willow = shell.kind === 'willow';
-        const spread = 0.045 + 0.955 * (1 - Math.exp(-life * (willow ? 4.3 : 5.8)));
+        const drag = shell.drag * 1.52;
+        const spread = .035 + .965 * (1 - Math.exp(-life * drag)) / (1 - Math.exp(-shell.duration * drag));
         const size = 2 * shell.radius * spread, fall = shell.gravity * life * life;
         c.save(); c.translate(shell.x, shell.y + fall * (willow ? 0.28 : 0.18));
         if (shell.index % 2) c.scale(-1, 1);
@@ -932,16 +914,15 @@ class LiveEffectsStage {
         const layer = (row, w, h, alpha) => {
             if (alpha <= 0.002) return;
             c.globalAlpha = this.alpha * alpha;
-            c.drawImage(this.images.blooms, shell.slot * 320, row * 320, 320, 320, -px * w, -py * h, w, h);
+            c.drawImage(this.images.blooms, shell.slot * FIREWORK_TILE, row * FIREWORK_TILE,
+                FIREWORK_TILE, FIREWORK_TILE, -px * w, -py * h, w, h);
         };
         // The incandescent body burns out before its outer pearls drift down.
-        layer(0, size, size * (willow ? 0.72 + 0.46 * u : 0.96 + 0.08 * u),
+        layer(0, size, size * (willow ? 0.93 + 0.10 * u : 0.96 + 0.08 * u),
             1 - this.ease((u - 0.23) / 0.68));
-        const shimmer = willow && !this.reduced ? FIREWORK_CRACKLES.reduce((v, cue) =>
-            Math.max(v, 1 - this.clamp(Math.abs(life - cue) / 0.09)), 0) : 0;
-        const pearls = size * (0.92 + 0.14 * this.ease(u / 0.55));
-        layer(1, pearls, pearls * (willow ? 0.70 + 0.62 * u : 0.96 + 0.15 * u),
-            this.ease(life / 0.13) * (1 - this.ease((u - 0.55) / 0.45)) * (0.72 + 0.28 * shimmer));
+        const pearls = size * (1 + 0.045 * this.ease(u / 0.70));
+        layer(1, pearls, pearls * (willow ? 0.93 + 0.16 * u : 0.96 + 0.15 * u),
+            .72 * this.ease((u - .20) / .35) * (1 - this.ease((u - .62) / .38)));
         c.restore();
     }
 
@@ -967,7 +948,7 @@ class LiveEffectsStage {
                 };
                 for (let segment = 6; segment > 0; segment--) {
                     this.line([at(Math.max(0, age - segment * 0.018)), at(Math.max(0, age - (segment - 1) * 0.018))],
-                        FIREWORK_COLORS[0], (1 - segment / 7) * 0.7, 0.55 + (1 - segment / 7) * 1.25);
+                        this.palette.main, (1 - segment / 7) * 0.7, 0.55 + (1 - segment / 7) * 1.25);
                 }
                 const [x, y] = at(age);
                 this.fireworkSpark(x, y, 11, 4, 0.95);
@@ -984,14 +965,11 @@ class LiveEffectsStage {
                 if (life >= spark.ttl) continue;
                 const [x, y] = this.fireworkPoint(shell, spark, life);
                 if (x < -20 || x > this.width + 20 || y < -20 || y > this.height + 20) continue;
-                const twinkle = this.reduced ? 1 : 0.82 + Math.sin(life * 17 + spark.phase) * 0.18;
-                const fade = Math.pow(1 - life / spark.ttl, 0.38) * this.ease((spark.ttl - life) / 0.34);
-                const alpha = fade * twinkle;
-                this.fireworkSpark(x, y, spark.size, spark.color, alpha);
-                if (spark.glint) this.fireworkSpark(x, y, spark.size * 1.35, 4, alpha * 0.6, true);
+                const fade = .82 * this.ease(life / .21) * Math.pow(1 - life / spark.ttl, .7);
+                this.fireworkSpark(x, y, spark.size, spark.color, fade);
             }
-            if (!this.reduced && life < 0.25) this.fireworkSpark(shell.x, shell.y, shell.radius * 0.8,
-                shell.color, Math.exp(-life * 18) * 0.48);
+            if (!this.reduced && life < 0.22) this.fireworkSpark(shell.x, shell.y, shell.radius * 0.38,
+                shell.color, Math.exp(-life * 18) * 0.44);
         }
         c.restore();
         this.overlay.dataset.activeBursts = String(active);

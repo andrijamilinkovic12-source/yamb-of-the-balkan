@@ -1,6 +1,6 @@
 # Grandiozni vatromet
 
-`blooms-master.png` is the original transparent artwork from the built-in image generator. Run `build.py` with Pillow and NumPy to rebuild `www/assets/effects/fireworks-blooms-v1/blooms.png`. Each column holds one burst, with its luminous body and hot embers on separate rows. The stage animates these components independently of the live falling sparks. Shared across all themes.
+`blooms-master.png` supplies photographic grain underneath the trails. The production build is `build_themed.py` (Pillow and NumPy). It bakes one PNG per theme in `www/assets/effects/fireworks-themed-v1/`. Rows 0 and 1 are long and short exposures of the same drifting embers. The ring has a clear centre, and column 3 is an open radial palm with its ignition at (0.50, 0.45). The final 32 pixels contain five round spark sprites for the live particles. Palettes and trail profiles follow the identities in `docs/theme-definitions.json`. The previous universal atlas can still be reproduced with `build.py`.
 
 ## Generation prompt
 
