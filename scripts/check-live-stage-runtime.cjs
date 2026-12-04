@@ -180,11 +180,17 @@ const themes = ['dark', 'light', 'medium', 'winter', 'neon', 'amethyst', 'easter
         manager.stop();
         assert.equal(integrated.body.children.length, 0, `real EffectManager stops ${type}`);
     }
-    manager.celebrateWin(); await new Promise(resolve => setImmediate(resolve));
-    let rain = 0; manager.spawnGoldRain = () => { rain++; };
-    [...integrated.timers.values()].find(timer => timer.delay === 1000).callback();
-    assert.equal(rain, 1); assert.equal(manager.stageScene?.type, 'fireworks', 'win coin rain does not cut the fireworks short');
+    const particles = [];
+    manager.spawnGoldRain = compact => particles.push(['ducats', compact]);
+    manager.spawnThemedConfetti = (theme, compact) => particles.push(['confetti', theme, compact]);
+    manager.celebrateWin();
+    manager.celebrateWin('gold_rain');
+    assert.deepEqual(particles, [['confetti', 'dark', true], ['ducats', true]]);
+    assert.equal(manager.stageScene, null, 'automatic celebrations do not launch fireworks');
+    assert.deepEqual(integrated.body.children.map(node => node.className), ['result-light-beams']);
     manager.stop();
+    assert.equal(integrated.body.children.length, 0, 'leaving the result removes the light beams');
+    assert.equal(integrated.timers.size, 0);
     const html = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
     assert(html.indexOf('live-effects-stage.js?v=') < html.indexOf('managers.js?v='), 'scene runtime loads before manager');
     console.log(`PASS ${scenes} scenes: nine redesigned effects + four-corner Ice Age across ten themes; three viewport sizes; cleanup, theme switch, reduced motion and late loading.`);

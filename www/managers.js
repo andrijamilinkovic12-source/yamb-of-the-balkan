@@ -1129,7 +1129,7 @@ class EffectManager {
         return this.goldRainSpritePromises[theme];
     }
 
-    async spawnGoldRain() {
+    async spawnGoldRain(forResult = false) {
         const runId = ++this.goldRainRunId;
         const themeId = this.getGoldRainThemeId();
         const profile = GOLD_RAIN_THEME_PROFILES[themeId];
@@ -1157,7 +1157,7 @@ class EffectManager {
             <div class="gold-rain-glint gold-rain-glint--one"></div>
             <div class="gold-rain-glint gold-rain-glint--two"></div>
         `;
-        document.body.appendChild(atmosphere);
+        if (!forResult) document.body.appendChild(atmosphere);
 
         const layer = document.createElement('div');
         layer.className = reducedMotion ? 'gold-rain-static-coin' : 'gold-rain-particles';
@@ -1180,7 +1180,7 @@ class EffectManager {
         if (reducedMotion) {
             [34, 42, 34].forEach(addCoin);
         } else {
-            const coinCount = isCompact ? 72 : 104;
+            const coinCount = forResult ? (isCompact ? 20 : 32) : (isCompact ? 72 : 104);
             const waveCount = 4;
             const lanes = coinCount / waveCount;
             for (let index = 0; index < coinCount; index++) {
@@ -1189,7 +1189,8 @@ class EffectManager {
                 const depth = ((lane + wave) % 3) / 2;
                 const size = Math.round((isCompact ? 23 : 28) + depth * (isCompact ? 16 : 21) + rand(0, 6));
                 const coin = addCoin(size, lane + wave * 2);
-                const origin = 2 + ((lane + rand(0.1, 0.9)) / lanes) * 96;
+                const fraction = (lane + rand(0.1, 0.9)) / lanes;
+                const origin = forResult ? (wave % 2 ? 78 : 2) + fraction * 20 : 2 + fraction * 96;
                 const direction = Math.random() < 0.5 ? -1 : 1;
                 const inward = origin < 15 ? 1 : origin > 85 ? -1 : direction;
                 const travel = inward * rand(14, isCompact ? 48 : 82) * profile.drift;
@@ -1643,7 +1644,7 @@ class EffectManager {
         return this.confettiSpritePromises[theme];
     }
 
-    async spawnThemedConfetti(theme) {
+    async spawnThemedConfetti(theme, forResult = false) {
         const runId = ++this.confettiRunId;
         if (this.confettiAnimationId) {
             cancelAnimationFrame(this.confettiAnimationId);
@@ -1668,7 +1669,7 @@ class EffectManager {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         };
         resize();
-        const count = width < 640 ? 228 : 324;
+        const count = forResult ? (width < 640 ? 48 : 76) : (width < 640 ? 228 : 324);
         const particles = Array.from({ length: count }, (_, index) => {
             const spread = (index / (count - 1)) * 2 - 1;
             const followThrough = index % 4 === 0;
@@ -1888,12 +1889,25 @@ class EffectManager {
         this.trigger(active, yambFace);
     }
     
-    celebrateWin() {
-        this.trigger('fireworks');
-        this.scheduleEffectTimeout(() => this.spawnGoldRain(), 1000, 'celebrate_win');
+    celebrateWin(particles = 'confetti') {
+        this.stop();
+        const theme = this.getGoldRainThemeId();
+        const { glow, glint } = GOLD_RAIN_THEME_PROFILES[theme];
+        const beams = document.createElement('div');
+        beams.className = 'result-light-beams';
+        beams.setAttribute('aria-hidden', 'true');
+        beams.style.setProperty('--beam-color', glow);
+        beams.style.setProperty('--beam-highlight', glint);
+        document.body.appendChild(beams);
+        this.resultBeams = beams;
+        this.scheduleEffectTimeout(() => beams.remove(), 4700, 'celebrate_win');
+        if (particles === 'gold_rain') void this.spawnGoldRain(true);
+        else void this.spawnThemedConfetti(theme, true);
     }
     
     stop() {
+        this.resultBeams?.remove();
+        this.resultBeams = null;
         this.iceAgeRunId++;
         this.stageScene?.stop();
         this.stageScene = null;

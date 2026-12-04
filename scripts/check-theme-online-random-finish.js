@@ -250,7 +250,7 @@ const classify = vm.runInNewContext(`(${classifyMethod})`, {
         forgetPendingGameReward() {},
         modal: { alert: async () => {} },
         showMainMenu: () => { menuVisits++; },
-        soundMgr: { win() {} }, effectMgr: { trigger() {}, stop() {} }
+        soundMgr: { win() {} }, effectMgr: { celebrateWin() {}, stop() {} }
     };
     await liveClaim.call(app, true);
     await Promise.resolve();

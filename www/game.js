@@ -7665,7 +7665,7 @@ class YambApp {
             }
             
             this.soundMgr.win();
-            this.effectMgr.trigger('gold_rain');
+            this.effectMgr.celebrateWin('gold_rain');
             
             const medalType = rank === 1 ? 'gold' : rank === 2 ? 'silver' : 'bronze';
             const activeQlRewardTheme = localStorage.getItem('yamb_theme') || 'dark';
@@ -7707,7 +7707,6 @@ class YambApp {
 
             if (iAmWinner) {
                 this.soundMgr.win();
-                this.effectMgr.celebrateWin();
 
                 if (window.kvartalnaLiga && !data.serverApplied && !data.leagueStatus) {
                     window.kvartalnaLiga.addPoints(winnerReward);
@@ -8306,7 +8305,6 @@ class YambApp {
 
             // Ako je igra ZAPRAVO u toku, dodeljujemo tehničku pobedu
             this.soundMgr.win();
-            this.effectMgr.celebrateWin();
 
             let myAvg = this.stats && this.stats.games > 0 ? Math.round(this.stats.totalScoreSum / this.stats.games) : 500;
             if (isNaN(myAvg) || myAvg < 0) myAvg = 500;
@@ -9824,7 +9822,7 @@ class YambApp {
     showTournamentPrizeNotice(role) {
         if (role === 'winner') {
             this.soundMgr?.win?.();
-            this.effectMgr?.trigger('gold_rain');
+            this.effectMgr?.celebrateWin('gold_rain');
             const title = gt('tourney_champion_title') || 'ŠAMPION TURNIRA';
             return this.modal.alert(
                 `<img class="tourney-prize-result-icon-green" data-theme-src="assets/green-soft-clay/canonical/tournament-awards/champion-trophy-v1.png?v=1" loading="lazy" alt="" aria-hidden="true" decoding="async">${gt('tourney_prize_winner') || `ČESTITAMO! Osvojili ste turnir i glavnu nagradu od 44.000 ${dukatIconHtml()}!`}`,
@@ -9902,7 +9900,7 @@ class YambApp {
             overlay.setAttribute('aria-modal', 'true');
             overlay.innerHTML = `
                 <div class="tournament-final-ceremony-panel">
-                    <div class="tournament-final-ceremony-rays" aria-hidden="true"></div>
+                    ${isWinner ? '' : '<div class="tournament-final-ceremony-rays" aria-hidden="true"></div>'}
                     <div class="tournament-final-ceremony-trophy-wrap">
                         <img class="tournament-final-ceremony-trophy" src="${trophySrc}" alt="" aria-hidden="true" decoding="async">
                     </div>
@@ -9972,6 +9970,7 @@ class YambApp {
             };
 
             document.body.appendChild(overlay);
+            if (isWinner) this.effectMgr?.celebrateWin();
             if (this.soundMgr) {
                 if (isWinner && typeof this.soundMgr.win === 'function') this.soundMgr.win();
                 else if (typeof this.soundMgr.trophy === 'function') this.soundMgr.trophy();
@@ -11202,7 +11201,7 @@ class YambApp {
         if (doubled) { 
             if (this.lastGameType === 'daily') {
                 this.soundMgr.win();
-                this.effectMgr.trigger('gold_rain');
+                this.effectMgr.celebrateWin('gold_rain');
                 const uid = localStorage.getItem('yamb_uid') || this.playerId;
                 const today = this.getDailyChallengeDayKey();
                 let currentDukati = parseInt(localStorage.getItem('yamb_dukati')) || 0;
@@ -11258,7 +11257,7 @@ class YambApp {
         finishRewardClaim();
         if (doubled) {
             this.soundMgr.win();
-            this.effectMgr.trigger('gold_rain');
+            this.effectMgr.celebrateWin('gold_rain');
             const paidAmount = confirmed.reward;
             if (onlineDuelFinish) {
                 const adButton = document.getElementById('btn-ad-double');
@@ -11809,7 +11808,7 @@ class YambApp {
         let btnText = gt('btn_continue') || "NASTAVI";
         
         if(this.soundMgr) this.soundMgr.win(); 
-        if(this.effectMgr) this.effectMgr.trigger('confetti');
+        if(this.effectMgr) this.effectMgr.celebrateWin();
 
         let modalHtml = `
         <div id="winner-modal-overlay" class="modal-overlay active" role="dialog" aria-modal="true" aria-labelledby="quarter-winner-title" style="z-index: 9999999; display: flex;">

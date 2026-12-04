@@ -1078,7 +1078,7 @@ class DnevniIzazov {
         }
 
         if (this.app.soundMgr) this.app.soundMgr.win();
-        if (this.app.effectMgr) this.app.effectMgr.trigger('gold_rain');
+        if (this.app.effectMgr) this.app.effectMgr.celebrateWin('gold_rain');
 
         this.showResultModal();
     }
@@ -1390,7 +1390,7 @@ class DnevniIzazov {
         this.close();
 
         if (doubled) {
-            if (this.app.effectMgr) this.app.effectMgr.trigger('confetti');
+            if (this.app.effectMgr) this.app.effectMgr.celebrateWin('gold_rain');
             this.app.modal.alert(this.getDailyRewardMessage('dc_reward_doubled', rewardResult.totalReward || awardedAmount), t('dc_congrats'), { contextClass: 'daily' });
         } else {
             this.app.modal.alert(this.getDailyRewardMessage('dc_reward_won', awardedAmount), t('dc_success'), { contextClass: 'daily' });

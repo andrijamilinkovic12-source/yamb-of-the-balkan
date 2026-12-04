@@ -44,7 +44,7 @@ async function persistence() {
     let failWrite = true;
     let failReceipt = false;
     let events = 0;
-    const dependencies = {
+    const dependencies = { now: () => at,
         notices: { async updateOne({ _id }, { $setOnInsert }) {
             if (failWrite) throw new Error('notice_write_failed');
             const inserted = !documents.has(_id);
@@ -68,6 +68,10 @@ async function persistence() {
     failReceipt = false;
     await publishLeaderboardRecordNotice(dependencies, score);
     await publishLeaderboardRecordNotice(dependencies, score);
+    assert.equal(score.mailboxRecordPending, false);
+    score.mailboxRecordPending = true;
+    await publishLeaderboardRecordNotice({ ...dependencies, now: () => at + 86400000 }, { ...score, date: new Date(at),
+        mailboxRecordNotice: { ...notice, id: 'old-score', createdAt: at + 86400000 } });
     assert.equal(score.mailboxRecordPending, false);
     assert.equal(documents.size, 1);
     assert.equal(events, 1);
@@ -93,7 +97,7 @@ async function concurrentScoreWrites() {
         },
         async updateOne({ _id }) { rows.find(row => row._id === _id).mailboxRecordPending = false; }
     };
-    const dependencies = { scores: scoreModel, notices: { async updateOne({ _id }, { $setOnInsert }) {
+    const dependencies = { now: () => at, scores: scoreModel, notices: { async updateOne({ _id }, { $setOnInsert }) {
         if (failNotice) throw new Error('notice_write_failed');
         const inserted = !notifications.has(_id);
         if (inserted) notifications.set(_id, $setOnInsert);

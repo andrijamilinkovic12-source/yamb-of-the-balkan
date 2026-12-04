@@ -24,15 +24,15 @@ function fixture() {
 }
 function pure() {
     const state = fixture();
-    assert.deepEqual(publicCandidates(state, at).map(row => row.tournamentEvent.kind), ['started']);
+    assert.deepEqual(publicCandidates(state, at).map(row => row.tournamentEvent.kind), []);
     const outcomes = ['regular', 'technical', 'double_dq', 'bye'];
     state.bracket.qf.forEach((match, i) => {
         if (i < 2) Object.assign(match, { winnerId: match.p1.id, resultType: outcomes[i], scoreLabel: i ? '1-0 TP' : '1200-1100' });
         else match.review = { kind: outcomes[i] };
         if (i === 3) match.winnerId = match.p1.id;
     });
-    const summary = publicCandidates(state, at)[0];
-    assert.equal(summary.tournamentEvent.kind, 'round_complete');
+    assert.deepEqual(publicCandidates(state, at), []);
+    const summary = { tournamentEvent: { tournamentNumber: 12, round: 'qf', kind: 'round_complete', matches: state.bracket.qf.map(matchSummary) } }; // Existing mail remains readable.
     assert.deepEqual(summary.tournamentEvent.matches.map(m => m.outcome), outcomes);
     assert.equal(summary.tournamentEvent.matches[1].score, '', 'No fake dice score for a technical decision');
     assert.equal(matchSummary({ p1: { id: 'deleted_uid', name: 'Old name' }, p2: state.players[0], review: { kind: 'void' } }).p1, '');
@@ -49,6 +49,10 @@ function pure() {
     delete final.scheduling.accepted; final.scheduling.pending = { at: at + 9000000 };
     assert.ok(!publicCandidates(state, at).some(row => row.tournamentEvent.kind.startsWith('final_')), 'A proposal is never a confirmed public time');
     state.status = 'finished'; final.review = { kind: 'void' };
+    assert.deepEqual(publicCandidates(state, at), [], 'An undated finish is not news');
+    state.finishedAt = at - 86400000;
+    assert.deepEqual(publicCandidates(state, at), [], 'An old finish is not published after restart');
+    state.finishedAt = at;
     assert.ok(publicCandidates(state, at).some(row => row.tournamentEvent.kind === 'finished_without_winner'));
     const notice = { _id: 'source', uid: 'p0', cycleId: state.registrationCycleId, tournamentNumber: 12, kind: 'match_result',
         round: 'qf', index: 0, resultType: 'regular', scoreLabel: '1200-1100', won: true, createdAt: at };
@@ -119,10 +123,10 @@ async function database() {
         let service = createTournamentMailbox(options);
         await readiness.syncMatchNotices(state.registrationCycleId); await service.sync();
         const box = createMailboxStore({ profiles, entries, notices, systemNotices: [] });
-        assert.equal((await box.get('outsider')).messages.length, 1, 'Everyone gets the start announcement');
+        assert.equal((await box.get('outsider')).messages.length, 0, 'Routine starts stay in the bracket');
         assert.equal(await entries.countDocuments({}), 8, 'Only the eight paired entrants get their match notice');
         await service.sync(); service = createTournamentMailbox(options); await service.sync();
-        assert.equal(await entries.countDocuments({}), 8); assert.equal(await notices.countDocuments({}), 1);
+        assert.equal(await entries.countDocuments({}), 8); assert.equal(await notices.countDocuments({}), 0);
         const match = state.bracket.qf[0];
         Object.assign(match, { winnerId: 'p0', resultType: 'regular', resultRecordedAt: ++now, scoreLabel: '1200-1100' });
         await persist(); await readiness.syncMatchNotices(state.registrationCycleId);
@@ -133,13 +137,13 @@ async function database() {
         assert.deepEqual(resultRows.map(row => row.recipientUid).sort(), ['p0', 'p1']);
         assert.equal(resultRows.find(row => row.recipientUid === 'p0').message.tournamentEvent.won, true);
         assert.equal(resultRows.find(row => row.recipientUid === 'p1').message.tournamentEvent.won, false);
-        assert.equal((await box.get('outsider')).messages.length, 1);
+        assert.equal((await box.get('outsider')).messages.length, 0);
         await box.mutate('p0', [resultRows.find(row => row.recipientUid === 'p0').id], 'delete');
         await createTournamentMailbox(options).sync();
         assert.equal((await box.get('p0')).messages.some(row => row.tournamentEvent?.kind === 'match_result'), false);
         for (const m of state.bracket.qf) if (!m.winnerId) { m.winnerId = m.p1.id; m.resultType = 'technical'; m.scoreLabel = '1-0 TP'; }
         await persist(); await service.sync();
-        assert.equal(await notices.countDocuments({ 'tournamentEvent.kind': 'round_complete' }), 1);
+        assert.equal(await notices.countDocuments({ 'tournamentEvent.kind': 'round_complete' }), 0);
         const final = { p1: state.players[0], p2: state.players[2], winnerId: null };
         scheduling.open(final, 'f', now, randomUUID()); state.bracket.f[0] = final;
         final.scheduling.pending = { id: 'a', by: 'p0', at: now + 3600000, createdAt: now, replyDueAt: now + 900000 };
@@ -157,8 +161,8 @@ async function database() {
         await service.sync();
         await tables.get('tournamententries').updateOne({ _id: 'entry' }, { $set: { readinessConfirmedAt: ++now } });
         await service.sync();
-        assert.equal(await entries.countDocuments({ recipientUid: 'p3', 'message.tournamentEvent.kind': 'registration_confirmed' }), 1);
-        assert.equal(await entries.countDocuments({ recipientUid: 'p3', 'message.tournamentEvent.kind': 'readiness_confirmed' }), 1);
+        assert.equal(await entries.countDocuments({ recipientUid: 'p3', 'message.tournamentEvent.kind': 'registration_confirmed' }), 0);
+        assert.equal(await entries.countDocuments({ recipientUid: 'p3', 'message.tournamentEvent.kind': 'readiness_confirmed' }), 0);
         await tables.get('tournamentnotices').insertOne({ _id: 'old-technical', uid: 'p0', kind: 'match_result', resultType: 'technical',
             cycleId: 'old-cycle', scheduleId: 'old-schedule', tournamentNumber: 11, round: 'qf', index: 0, createdAt: ++now, dueAt: now });
         await tables.get('tournamentmatchaudits').insertOne({ cycleId: 'old-cycle', scheduleId: 'old-schedule', kind: 'adjudication_technical' });
@@ -166,14 +170,17 @@ async function database() {
         assert.equal(await entries.countDocuments({ 'message.tournamentEvent.resultType': 'technical' }), 0, 'Adjudication already has its reasoned private mail after a cycle change too');
         state.bracket.sf[0] = { p1: state.players[0], p2: null, winnerId: 'p0', review: { kind: 'bye', at: ++now } };
         await persist(); await service.sync(); await service.sync();
-        assert.equal(await entries.countDocuments({ recipientUid: 'p0', 'message.tournamentEvent.kind': 'match_bye' }), 1);
+        assert.equal(await entries.countDocuments({ recipientUid: 'p0', 'message.tournamentEvent.kind': 'match_bye' }), 0);
         for (const uid of ['p4', 'p5']) await sourceNotices.insertOne({ _id: 'cancel-' + uid, uid, kind: 'readiness_cancelled',
             cycleId: 'cancelled-cycle', tournamentNumber: 12, createdAt: now, dueAt: now, amount: 5500, refundPending: 500 });
+        await sourceNotices.insertOne({ _id: 'stale-refund', uid: 'p2', kind: 'readiness_cancelled',
+            cycleId: state.registrationCycleId, tournamentNumber: 12, createdAt: now - 86400001, dueAt: now });
         await service.sync();
-        assert.equal(await notices.countDocuments({ 'tournamentEvent.kind': 'cancelled' }), 1);
+        assert.equal(await entries.countDocuments({recipientUid: 'p2', 'message.tournamentEvent.kind': 'readiness_cancelled'}), 0);
+        assert.equal(await notices.countDocuments({ 'tournamentEvent.kind': 'cancelled' }), 0);
         assert.equal(await entries.countDocuments({ 'message.tournamentEvent.kind': 'readiness_cancelled' }), 2);
         assert.equal((await entries.findOne({ recipientUid: 'p4', 'message.tournamentEvent.kind': 'readiness_cancelled' })).message.tournamentEvent.amount, 5000);
-        state.status = 'finished'; final.review = { kind: 'double_dq' }; await persist(); await service.sync();
+        state.status = 'finished'; state.finishedAt = now; final.review = { kind: 'double_dq' }; await persist(); await service.sync();
         assert.equal(await notices.countDocuments({ 'tournamentEvent.kind': 'finished_without_winner' }), 1);
         assert.ok((await profiles.find().lean()).every(p => p.balance === 7777));
         assert.deepEqual(await tables.get('tournamentstates').findOne({}, { projection: { _id: 0 } }), state, 'Notifications never change the tournament');
@@ -184,7 +191,7 @@ async function database() {
         const beforeLegacy = await entries.countDocuments({ 'message.tournamentEvent.kind': 'match_result' });
         await persist(); await service.sync();
         assert.equal(await entries.countDocuments({ 'message.tournamentEvent.kind': 'match_result' }), beforeLegacy, 'Legacy history is not resent on activation');
-        Object.assign(state.bracket.qf[0], { winnerId: 'p1', resultType: 'regular', scoreLabel: '1200-1300' });
+        Object.assign(state.bracket.qf[0], { winnerId: 'p1', resultType: 'regular', scoreLabel: '1200-1300', resultRecordedAt: now });
         await persist(); await service.sync(); await createTournamentMailbox(options).sync();
         assert.equal(await entries.countDocuments({ 'message.tournamentEvent.tournamentNumber': 13,
             'message.tournamentEvent.kind': 'match_result' }), 2, 'A new legacy result reaches both actual players once');

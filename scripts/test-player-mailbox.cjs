@@ -13,9 +13,11 @@ async function checkLeagueAnnouncement() {
     let archive;
     let failPublication = false;
     const published = [];
+    let settlementTime = Date.now() - 1000;
     const context = {
+        isRecentMailboxEvent: require('../lib/mailbox-event-time').isRecentMailboxEvent,
         Date, isPastLeaguePeriod: () => true,
-        getLeagueSettlementInfo: () => ({ settled, settlesAt: new Date(1000) }),
+        getLeagueSettlementInfo: () => ({ settled, settlesAt: new Date(settlementTime) }),
         getLeaguePeriodKey: (year, quarter) => `${year}_Q${quarter}`,
         LeagueClosing: { updateOne: async () => {} },
         LeagueHallOfFame: {
@@ -44,6 +46,12 @@ async function checkLeagueAnnouncement() {
     assert.equal(published.length, 1, 'Repeated archive loads recover publication without duplicates');
     assert.equal(published[0].champion.playerName, 'Champion');
     assert.equal(published[0].createdAt, archive.archivedAt);
+    settlementTime -= 7 * 86400000;
+    archive = null;
+    failPublication = true;
+    assert.ok(await context.archiveLeagueQuarter(2026, 2), 'A late archive still completes');
+    assert.ok(await context.archiveLeagueQuarter(2026, 2), 'Opening the old archive does not broadcast it');
+    assert.equal(published.length, 1);
 }
 
 async function main() {
@@ -148,6 +156,7 @@ async function main() {
         if (inserted) published.set(_id, { id: _id, ...document });
         return { upsertedCount: Number(inserted) };
     } };
+    assert.equal(await persistChampionNotice(collection, champion, {}, champion.createdAt + 86400000), false);
     assert.equal(await persistChampionNotice(collection, champion), true);
     assert.equal(await persistChampionNotice(collection, { ...champion, createdAt: Date.now() + 2 }), false);
     assert.equal(await persistChampionNotice(collection, league), true);

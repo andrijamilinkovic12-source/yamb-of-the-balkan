@@ -130,7 +130,7 @@ function createClient(server = createServer()) {
             disconnect() { this.connected = false; this.disconnected = true; }
         },
         modal: { alert(...args) { alerts.push(args); return Promise.resolve(); } },
-        effectMgr: { stop() {}, trigger() {} },
+        effectMgr: { stop() {}, celebrateWin() {} },
         setInviteBusyState(busy, reason = '') { this.clientInviteBusy = busy; this.clientInviteBusyReason = busy ? reason : ''; }
     };
     const context = vm.createContext({ ...server.clock, console, localStorage, document, app, t: key => key });

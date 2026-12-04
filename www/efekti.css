@@ -922,6 +922,30 @@ body.fx-glass .game-scene { animation: chromatic-aberration 0.2s infinite; }
 }
 
 /* --- Miscellaneous Animations (Coins, Trumpets) --- */
+.result-light-beams {
+    position: fixed; inset: 0; overflow: hidden; pointer-events: none;
+    z-index: 2147482998; contain: strict;
+    animation: resultLightsFade 4.6s ease-in-out both;
+}
+.result-light-beams::before, .result-light-beams::after {
+    content: ""; position: absolute; top: -6%; width: 76%; height: 104%;
+    transform-origin: 50% 0;
+    background: conic-gradient(from 180deg at 50% 0,
+        rgba(var(--beam-highlight), .36), rgba(var(--beam-color), .21) 4deg, transparent 12deg,
+        transparent 349deg, rgba(var(--beam-color), .18) 356deg, rgba(var(--beam-highlight), .36));
+    mask-image: linear-gradient(to bottom, #000, rgba(0,0,0,.76) 35%, transparent 91%);
+    animation: resultLightsSweep 4.6s ease-in-out both;
+}
+.result-light-beams::before { left: -32%; --beam-start: -5deg; --beam-end: -16deg; }
+.result-light-beams::after { right: -32%; --beam-start: 15deg; --beam-end: 6deg; opacity: .78; }
+body:has(> .result-light-beams) #confetti-canvas { z-index: 2147482999; }
+.result-light-beams ~ .gold-rain-static-coin { top: max(16px, env(safe-area-inset-top)); transform: translateX(-50%); }
+@keyframes resultLightsFade { 0%, 100% { opacity: 0; } 17%, 58% { opacity: 1; } }
+@keyframes resultLightsSweep { from { transform: rotate(var(--beam-start)); } to { transform: rotate(var(--beam-end)); } }
+@media (prefers-reduced-motion: reduce) {
+    .result-light-beams { animation: none; opacity: .58; }
+    .result-light-beams::before, .result-light-beams::after { animation: none; transform: rotate(var(--beam-start)); }
+}
 .gold-rain-atmosphere { position: fixed; inset: 0; z-index: 99970; pointer-events: none; overflow: hidden; contain: strict; will-change: opacity; background: radial-gradient(circle at 50% 8%, rgba(var(--gold-rain-glow, 163, 200, 145), 0.19), transparent 32%), radial-gradient(circle at 18% 18%, rgba(var(--gold-rain-glint, 246, 245, 217), 0.1), transparent 34%); animation: goldRainAtmosphere 5.8s ease-out forwards; }
 .gold-rain-atmosphere--clear { background: radial-gradient(circle at 50% 8%, rgba(var(--gold-rain-glow, 163, 200, 145), 0.10), transparent 34%); }
 .gold-rain-atmosphere--clear .gold-rain-spotlight,

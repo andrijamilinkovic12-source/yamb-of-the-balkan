@@ -152,7 +152,7 @@ const rules = read('www/pravilaigre.js').toString();
 const roomIcons = read('www/theme-main-room-icons.js').toString();
 const oceanPreview = read('www/themes/ocean/qa-preview.html').toString();
 assert.match(html, /theme-daily-room\.css\?v=7/);
-assert.match(html, /dnevniizazov\.js\?v=3\.8"/);
+assert.match(html, /dnevniizazov\.js\?v=3\.9"/);
 const scriptOrder = [...html.matchAll(/<script\b[^>]*\bsrc="([^"?]+)(?:\?[^"]*)?"/g)].map(match => match[1]);
 assert.ok(scriptOrder.includes('dailyChallengeCore.js') &&
     scriptOrder.indexOf('dailyChallengeCore.js') < scriptOrder.indexOf('dnevniizazov.js'));

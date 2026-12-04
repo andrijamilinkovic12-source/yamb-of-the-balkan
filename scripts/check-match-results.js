@@ -683,7 +683,7 @@ async function checkBaseRewardConfirmationBehavior() {
         modal: { alert() { alerts++; return Promise.resolve(); } },
         showMainMenu() { menuVisits++; },
         soundMgr: { win() {} },
-        effectMgr: { trigger() {}, stop() {} }
+        effectMgr: { celebrateWin() {}, stop() {} }
     };
 
     await context.claimReward.call(app, false);
@@ -755,7 +755,7 @@ async function checkGameOverAdFallbackBehavior() {
             modal: { alert() { return Promise.resolve(); } },
             showMainMenu() { menuVisits++; },
             soundMgr: { win() {} },
-            effectMgr: { trigger() {}, stop() {} }
+            effectMgr: { celebrateWin() {}, stop() {} }
         };
         app.claimReward = doubled => context.claimReward.call(app, doubled);
         app.watchAdForDouble = () => context.watchAdForDouble.call(app);

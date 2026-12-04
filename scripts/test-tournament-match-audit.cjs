@@ -132,7 +132,7 @@ function fake(state) {
         db = draft;
     } };
     const held = new Set();
-    const store = audit.createStore({ connection, guardWrite: async references => {
+    const store = audit.createStore({ connection, now: () => options.now, guardWrite: async references => {
         held.add(references);
         return () => held.delete(references);
     } });

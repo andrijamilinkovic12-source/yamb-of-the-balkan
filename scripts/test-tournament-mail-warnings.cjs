@@ -32,12 +32,13 @@ function pure() {
         const f = fixture(round);
         const first = time('2026-11-11T' + half), deadline = time('2026-11-11T' + due);
         assert.equal(collectWarnings(f.state, first - 1).length, 0);
-        const rows = collectWarnings(f.state, first);
+        assert.equal(collectWarnings(f.state, first).length, 0);
+        const rows = collectWarnings(f.state, deadline);
         assert.equal(rows.length, 2);
-        assert.ok(rows.every(row => row.message.tournamentWarning.stage === 'schedule_halfway'));
+        assert.ok(rows.every(row => row.message.tournamentWarning.stage === 'schedule_overdue'));
         assert.ok(rows.every(row => row.message.tournamentWarning.actionDeadlineAt === deadline));
         assert.ok(collectWarnings(f.state, deadline).every(row => row.message.tournamentWarning.stage === 'schedule_overdue'));
-        assert.deepEqual(collectWarnings(f.state, first).map(row => row.message.id), rows.map(row => row.message.id));
+        assert.deepEqual(collectWarnings(f.state, deadline).map(row => row.message.id), rows.map(row => row.message.id));
     }
     const f = fixture();
     assert.equal(collectWarnings({ ...f.state, tournamentNumber: 10 }, noon).length, 0);
@@ -61,12 +62,14 @@ function pure() {
     const pending = fixture();
     pending.apply('propose', 'a', time('2026-11-11T09:00'), '2026-11-12T11:00');
     assert.equal(collectWarnings(pending.state, noon - 1).length, 0);
-    let rows = collectWarnings(pending.state, noon);
+    assert.deepEqual(collectWarnings(pending.state, noon), []);
+    const overdue = time('2026-11-11T17:00');
+    let rows = collectWarnings(pending.state, overdue);
     assert.deepEqual(rows.map(row => row.uid), ['b'], 'Only the player owing a reply is reminded');
-    assert.equal(rows[0].message.tournamentWarning.stage, 'reply_halfway');
+    assert.equal(rows[0].message.tournamentWarning.stage, 'reply_overdue');
     const originalId = rows[0].message.id;
     pending.apply('propose', 'a', time('2026-11-11T10:00'), '2026-11-12T12:00');
-    assert.equal(collectWarnings(pending.state, noon)[0].message.id, originalId, 'Replacing a proposal cannot spam the same reply clock');
+    assert.equal(collectWarnings(pending.state, overdue)[0].message.id, originalId, 'Replacing a proposal cannot spam the same reply clock');
     assert.equal(collectWarnings(pending.state, time('2026-11-11T17:00'))[0].message.tournamentWarning.stage, 'reply_overdue');
     pending.apply('accept', 'b', time('2026-11-11T13:01'));
     assert.equal(collectWarnings(pending.state, time('2026-11-11T14:00')).length, 0, 'A future agreed time is respected');
@@ -77,7 +80,7 @@ function pure() {
     assert.equal(collectWarnings(late.state, time('2026-11-11T09:44')).length, 0);
     assert.ok(collectWarnings(late.state, time('2026-11-11T09:45')).every(row => row.message.tournamentWarning.stage === 'appointment_missed'));
     const ordinary = fixture();
-    assert.ok(collectWarnings(ordinary.state, time('2026-11-12T16:00')).every(row => row.message.tournamentWarning.stage === 'deadline_six_hours'));
+    assert.ok(collectWarnings(ordinary.state, time('2026-11-12T16:00')).every(row => row.message.tournamentWarning.stage === 'schedule_overdue'));
     rows = collectWarnings(ordinary.state, time('2026-11-12T21:00'));
     assert.equal(rows.length, 2);
     assert.ok(rows.every(row => row.message.tournamentWarning.stage === 'deadline_last_hour'));
@@ -90,16 +93,18 @@ function pure() {
     late.match.scheduling.deadlineAt = time('2026-11-14T09:00');
     late.match.scheduling.firstProposalDueAt = time('2026-11-13T17:00');
     late.match.review = { kind: 'extension' };
-    rows = collectWarnings(late.state, time('2026-11-13T13:00'));
-    assert.ok(rows.length === 2 && rows.every(row => row.message.tournamentWarning.stage === 'schedule_halfway'));
+    rows = collectWarnings(late.state, time('2026-11-13T17:00'));
+    assert.ok(rows.length === 2 && rows.every(row => row.message.tournamentWarning.stage === 'schedule_overdue'));
     assert.ok(rows.every(row => !priorIds.includes(row.message.id)), 'Extensions do not resurrect an old missed appointment');
     const replay = fixture();
-    const beforeReplay = collectWarnings(replay.state, noon).map(row => row.message.id);
+    const beforeReplay = collectWarnings(replay.state, time('2026-11-11T17:00')).map(row => row.message.id);
     scheduling.open(replay.match, 'qf', time('2026-11-12T09:00'), randomUUID());
-    assert.ok(collectWarnings(replay.state, time('2026-11-12T13:00')).every(row => !beforeReplay.includes(row.message.id)));
+    const afterReplay = collectWarnings(replay.state, time('2026-11-12T17:00'));
+    assert.equal(afterReplay.length, 2);
+    assert.ok(afterReplay.every(row => !beforeReplay.includes(row.message.id)));
     const dst = fixture('qf', time('2026-10-24T21:00'));
-    rows = collectWarnings(dst.state, time('2026-10-25T12:00'));
-    assert.equal(rows.length, 2, 'The half-window remains four active hours across DST');
+    rows = collectWarnings(dst.state, time('2026-10-25T16:00'));
+    assert.equal(rows.length, 2, 'The scheduling deadline respects active hours across DST');
     assert.ok(rows.every(row => row.message.tournamentWarning.actionDeadlineAt === time('2026-10-25T16:00')));
     console.log('Tournament mailbox warning policy: XI+, QF/SF/F windows, reply recipient, delayed appointments, final reminders, quiet hours, DST, closed/busy matches, extension and replay passed.');
 }
@@ -124,7 +129,7 @@ async function database() {
         const states = conn.db.collection('tournamentstates');
         await states.insertOne(structuredClone(f.state));
         const events = [];
-        let now = noon, busy = false;
+        let now = time('2026-11-11T17:00'), busy = false;
         const options = { profiles, entries, now: () => now,
             loadState: cycleId => states.findOne({ registrationCycleId: cycleId }),
             getRuntimeState: () => f.state, isMatchInPlay: () => busy, notify: uid => events.push(uid) };
@@ -143,16 +148,16 @@ async function database() {
         assert.equal((await mailbox.get('a')).messages.length, 0, 'A deleted warning is not recreated every worker tick');
         const update = entries.updateOne;
         entries.updateOne = async () => { throw new Error('qa_db_write_failed'); };
-        now = time('2026-11-11T17:00');
+        now = time('2026-11-12T21:00');
         await assert.rejects(service.sync(cycle), /qa_db_write_failed/);
         entries.updateOne = update;
         assert.equal(await service.sync(cycle), 2, 'A failed write retries without losing the warning');
         assert.equal(await service.sync(cycle), 0);
         busy = true;
-        now = time('2026-11-12T16:00');
+        now = time('2026-11-12T21:01');
         assert.equal(await service.sync(cycle), 0);
         busy = false;
-        assert.equal(await service.sync(cycle), 2);
+        assert.equal(await service.sync(cycle), 0);
         assert.equal((await profiles.findOne({ firebaseUid: 'a' })).balance, 1234);
         assert.equal((await profiles.findOne({ firebaseUid: 'b' })).balance, 5678);
         assert.equal(await notices.countDocuments({}), 0, 'There is no public announcement or push');

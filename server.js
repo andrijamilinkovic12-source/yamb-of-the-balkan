@@ -36,6 +36,7 @@ const { startPlayUpdateNotices } = require('./lib/play-update-notices');
 const { createPlayerReferrals, REFERRAL_REWARDS } = require('./lib/player-referrals');
 const PLAYER_REFERRALS_ENABLED = process.env.YAMB_REFERRALS_ENABLED !== 'false';
 const { createTournamentMailWarnings } = require('./lib/tournament-mail-warnings');
+const { isRecentMailboxEvent } = require('./lib/mailbox-event-time');
 const { tournamentChampionNotice, leagueChampionNotice, persistChampionNotice } = require('./lib/mailbox-champions');
 const { leaderboardRecordNotice, publishLeaderboardRecordNotice } = require('./lib/mailbox-leaderboard');
 const { installLeagueRankMail, publishLeagueRankMail } = require('./lib/league-rank-mail');
@@ -7431,7 +7432,7 @@ async function recordTournamentChampion(match, winnerObj) {
     if (match.statsRecorded && MONGO_URI) {
         await publishMailboxChampion(tournamentChampionNotice({ tournamentNumber: safeTournamentNumber(tournamentState.tournamentNumber),
             tournamentCycleId: tournamentState.registrationCycleId, winnerId: winnerObj.id, winnerName: winnerObj.name,
-            wonAt: tournamentState.finishedAt || match.resultRecordedAt }));
+            wonAt: match.resultRecordedAt || tournamentState.finishedAt }));
         return;
     }
 
@@ -7466,7 +7467,7 @@ async function recordTournamentChampion(match, winnerObj) {
 
         match.statsRecorded = true;
 
-        await publishMailboxChampion(tournamentChampionNotice({ ...championshipRecord, tournamentCycleId: tournamentState.registrationCycleId }));
+        await publishMailboxChampion(tournamentChampionNotice({ ...championshipRecord, wonAt: match.resultRecordedAt || tournamentState.finishedAt, tournamentCycleId: tournamentState.registrationCycleId }));
 
         const stats = await buildTourneyStatsPayload();
         io.emit('tourney_stats_data', stats);
@@ -9938,7 +9939,7 @@ async function archiveLeagueQuarter(year, quarter) {
     const existingArchive = await LeagueHallOfFame.findOne({ periodKey }).lean();
     const archivedAtMs = existingArchive?.archivedAt ? new Date(existingArchive.archivedAt).getTime() : 0;
     if (existingArchive && archivedAtMs >= settlement.settlesAt.getTime()) {
-        await publishMailboxChampion(leagueChampionNotice(existingArchive));
+        if (isRecentMailboxEvent(settlement.settlesAt)) await publishMailboxChampion(leagueChampionNotice(existingArchive));
         return existingArchive;
     }
 
@@ -9974,7 +9975,7 @@ async function archiveLeagueQuarter(year, quarter) {
         },
         { upsert: true, new: true }
     ).lean();
-    await publishMailboxChampion(leagueChampionNotice(archive));
+    if (isRecentMailboxEvent(settlement.settlesAt)) await publishMailboxChampion(leagueChampionNotice(archive));
     return archive;
 }
 
@@ -11621,7 +11622,7 @@ function publishLeaderboardMailboxRecord(score) {
 async function publishPendingLeaderboardMailboxRecords() {
     if (!MONGO_URI || mongoose.connection.readyState !== 1) return;
     const pending = await Score.find({ mailboxRecordPending: true }).sort({ date: 1 }).limit(100)
-        .select('mailboxRecordNotice mailboxRecordPending').lean();
+        .select('mailboxRecordNotice mailboxRecordPending date').lean();
     for (const score of pending) await publishLeaderboardMailboxRecord(score);
 }
 async function processStatisticsMailbox(uid) {

@@ -25,6 +25,7 @@ async function main() {
         const jobs = [], events = [];
         let deliveryEnabled = true;
         const context = vm.createContext({ mongoose, powerIndexCore, installStatisticsMail, REFERRAL_REWARDS,
+            walletState: require('../lib/ducat-wallet').walletState, MAX_BALANCE: 5000000,
             installLeagueRankMail() {}, getServerQuarterInfo: () => ({ year: 2026, quarter: 4 }),
             queueRecordPush: promise => jobs.push(promise),
             publishStatisticsMail: (...args) => deliveryEnabled ? publishStatisticsMail(...args) : Promise.resolve(),
