@@ -151,7 +151,8 @@ for (const id of ['A', 'B']) {
         getOnlineDuelType: id => id.startsWith('tourney_') ? 'tournament' : 'random',
         isTournamentDrawRematchAllowed,
         getSocketUid: socketId => `uid-${socketId}`, createServerMatchId: () => 'new-match',
-        createEmptyScores: () => ({ reset: true }), startTurnTimer: () => {},
+        createEmptyScores: () => ({ reset: true }),
+        prepareOnlineFirstTurn: id => ({ matchId: roomState[id].matchId, boardPending: true }),
         clearFinishedRoomCleanup: () => {},
         notifyOnlinePlayersStatusChanged: () => {}, console, Date, Array, Number
     });
@@ -173,7 +174,8 @@ assert.equal(ack('B', 'accept_rematch').ok, true);
 assert.equal(roomState[roomId].matchId, 'new-match');
 assert.equal(roomState[roomId].gameFinished, undefined);
 assert.equal(roomState[roomId].allScores.reset, true);
-assert(delivered.some(([target, name]) => target === roomId && name === 'rematch_started'));
+assert(delivered.some(([target, name, data]) => target === roomId && name === 'rematch_started'
+    && data.roomId === roomId && data.matchId === roomState[roomId].matchId && data.boardPending));
 roomState[tournamentRoomId] = tournamentRoom;
 playerRooms.A = tournamentRoomId;
 playerRooms.B = tournamentRoomId;

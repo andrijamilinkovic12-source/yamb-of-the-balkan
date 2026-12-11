@@ -36,7 +36,7 @@
     "check:theme-solo-results": "node scripts/check-theme-solo-results.js && node scripts/test-local-finish-submit.cjs",
     "check:theme-hotseat-final": "node scripts/check-theme-hotseat-final.cjs && node scripts/check-hotseat-finish-comments.js",
     "check:theme-online-random-final": "node scripts/check-theme-online-random-final.cjs && node scripts/check-theme-online-random-room.js && node scripts/check-theme-online-random-finish.js",
-    "check:online-reconnect": "node scripts/check-online-reconnect.js && node scripts/test-timeout-result-perspective.cjs && node scripts/test-game-timer-runtime.cjs",
+    "check:online-reconnect": "node scripts/check-online-reconnect.js && node scripts/test-timeout-result-perspective.cjs && node scripts/test-game-timer-runtime.cjs && node scripts/test-first-turn-readiness.cjs",
     "check:game-timer-ui": "node scripts/test-game-timer-ui.cjs",
     "check:socket-transport": "node scripts/check-socket-transport.js",
     "check:push": "node scripts/test-push-notifications.cjs",

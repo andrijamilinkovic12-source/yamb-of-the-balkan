@@ -2343,6 +2343,7 @@ class TournamentManager {
     getMatchDrawReplayLabel(match) {
         if (!match || match.winnerId || !match.rematchRequired) return '';
         if (match.replayReason === 'server_interruption') return this.escape(tt('tourney_server_replay_short'));
+        if (match.replayReason === 'board_ready_timeout') return this.escape(tt('tourney_board_replay_short'));
         const isNetworkReplay = match.replayReason === 'mutual_disconnect';
         const label = this.escape(isNetworkReplay
             ? (tt('tourney_network_replay_short') || 'MREŽNI PREKID - PONAVLJANJE')
@@ -2363,14 +2364,13 @@ class TournamentManager {
         const isServerReplay = match.replayReason === 'server_interruption';
 
         const isNetworkReplay = match.replayReason === 'mutual_disconnect';
-        const title = this.escape(isServerReplay ? tt('tourney_server_replay_short') : isNetworkReplay
-            ? (tt('tourney_network_replay_short') || 'MREŽNI PREKID - PONAVLJANJE')
-            : (tt('tourney_draw_replay_short') || 'NEREŠENO - PONAVLJANJE'));
-        const text = this.escape(isServerReplay ? tt('tourney_server_replay_modal') : isNetworkReplay
+        const isBoardTimeout = match.replayReason === 'board_ready_timeout';
+        const title = this.getMatchDrawReplayLabel({ ...match, lastDrawScoreLabel: '' });
+        const text = this.escape(isBoardTimeout ? tt('tourney_board_start_timeout') : isServerReplay ? tt('tourney_server_replay_modal') : isNetworkReplay
             ? (tt('tourney_network_replay_modal') || 'Veza oba igrača je prekinuta. Pobednik nije dodeljen i turnirski meč mora da se ponovi.')
             : (tt('tourney_draw_replay_modal') || 'Partija je završena nerešeno. Meč se ponavlja dok neko ne pobedi.'));
         const score = match.lastDrawScoreLabel ? this.escape(match.lastDrawScoreLabel) : '';
-        const scoreHtml = !isServerReplay && !isNetworkReplay && score
+        const scoreHtml = !isServerReplay && !isNetworkReplay && !isBoardTimeout && score
             ? `<p style="margin-top: 8px; color: var(--text-main); font-size: 0.88rem;">${this.escape(tt('tourney_draw_score') || 'Skor remija')}: <strong style="color: var(--gold-main);">${score}</strong></p>`
             : '';
         const countLabel = this.getMatchDrawCountLabel(match);

@@ -4596,6 +4596,7 @@ class YambApp {
                 console.log("🔌 Povezujem se prvi put na:", connectionUrl);
 
                 this.socket = io(connectionUrl, {
+                    auth: { boardReady: 1 },
                     // WebSocket ostaje prvi izbor zbog odziva u duelima. Ako ga
                     // mreža korisnika blokira, Socket.IO 4.8 prelazi na polling
                     // i kasnije se automatski nadograđuje kada WebSocket postane dostupan.
@@ -6679,6 +6680,8 @@ class YambApp {
         this.turnTimerInterval = null;
         this.turnTimerDeadline = 0;
         const hadLiveGameContext = !wasSpectator && (this.gameActive || this.onlineMode || !!this.roomId);
+        this.boardPending = false;
+        this.boardMatchId = '';
         const wasLocalLiveGame = hadLiveGameContext && this.gameActive && !this.onlineMode;
 
         if (!options.closedOnlineRoom) await this.autoSaveGame(true);
@@ -7357,12 +7360,27 @@ class YambApp {
         }
     }
 
+    confirmOnlineBoard(data) {
+        if (!this.socket?.connected || !this.boardPending || this.openingBoard || !this.gameActive || !this.onlineMode || this.isSpectator ||
+            data?.roomId !== this.roomId || data.matchId !== this.boardMatchId || document.hidden ||
+            this.appLifecyclePaused || this.nativeAppActive === false || this.onlineTurnTimerPaused) return;
+        if (!document.getElementById('game-scene')?.classList.contains('active') ||
+            !document.querySelector(`#ptable-${this.myOnlineIndex} .score-btn`)) return;
+        const roll = document.getElementById('btn-bacaj');
+        if (!roll || (this.currentPlayerIdx === this.myOnlineIndex && roll.disabled)) return;
+        const rect = roll.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (!roll.contains(target) && !(roll.disabled && target === roll.parentElement)) return;
+        this.socket.emit('online_board_ready', { roomId: this.roomId, matchId: this.boardMatchId });
+    }
+
     startClientTimer(initialTimeLeft = 90) {
         if (this.turnTimerInterval) clearInterval(this.turnTimerInterval);
         this.turnTimerInterval = null;
         this.turnTimerDeadline = 0;
         this.clearOpponentReconnectGraceCountdown();
-        if (!this.onlineMode || this.isSpectator || !this.gameActive) {
+        if (!this.onlineMode || this.isSpectator || !this.gameActive || this.boardPending) {
             this.updateStatusLabel();
             return;
         }
@@ -7431,6 +7449,13 @@ class YambApp {
         if (timerDisplay) {
             if (this.opponentReconnectNoticeVisible) return;
             timerDisplay.classList.remove('timer-turn--disconnected');
+            if (this.boardPending && this.onlineMode && this.gameActive && !this.isSpectator) {
+                timerDisplay.textContent = gt('online_board_wait');
+                timerDisplay.style.display = 'flex';
+                timerDisplay.style.animation = 'none';
+                timerDisplay.classList.remove('timer-turn--urgent', 'timer-turn--expired', 'timer-turn--opponent', 'timer-turn--spectator');
+                return;
+            }
             if (this.isSpectator) {
                 timerDisplay.classList.remove('timer-turn--opponent', 'timer-turn--urgent', 'timer-turn--expired');
                 timerDisplay.classList.add('timer-turn--spectator');
@@ -7564,6 +7589,10 @@ class YambApp {
         this.socket.off('room_full');
         this.socket.off('private_waiting');
         this.socket.off('game_start');
+        this.socket.off('board_ready_check');
+        this.socket.on('board_ready_check', data => {
+            requestAnimationFrame(() => this.confirmOnlineBoard(data));
+        });
         this.socket.off('remote_move');
         this.socket.off('remote_roll');
         this.socket.off('remote_hold');
@@ -7816,12 +7845,17 @@ class YambApp {
 
         this.socket.on('sync_state_response', (data) => {
             if (!this.isCurrentRoomPayload(data)) return;
+            if (!this.isSpectator && data.matchId && this.boardMatchId && data.matchId !== this.boardMatchId) return;
             if (this.isSpectator && !this.gameActive) return;
 
             if (this.duelChat?.preferencePending) void this.duelChat.sync();
             this.onlineRollPending = false;
 
             if ((this.gameActive || this.isSpectator) && this.onlineMode) {
+                if (data.matchId && data.roomId === this.roomId && !this.isSpectator) {
+                    this.boardMatchId = data.matchId;
+                    this.boardPending = data.boardPending === true;
+                }
                 console.log("📥 Stiglo osveženo stanje. Primenjujem...");
                 const previousTurnIdx = this.currentPlayerIdx;
                 const previousTimeLeft = this.timeLeft;
@@ -7930,6 +7964,9 @@ class YambApp {
         this.socket.on('private_waiting', (data) => { this.roomId = data.roomId; }); 
         
         this.socket.on('game_start', (data) => {
+            this.openingBoard = true;
+            this.boardMatchId = data.matchId || '';
+            this.boardPending = data.boardPending === true;
             console.log("GAME START:", data);
 
             if (typeof window.closeOnlinePlayersModal === 'function') {
@@ -8020,6 +8057,7 @@ class YambApp {
                 this.soundMgr.win();
 
                 setTimeout(() => {
+                    if (!this.gameActive || this.roomId !== data.roomId || this.boardMatchId !== (data.matchId || '')) return;
                     // ---> DODATO: Puštanje muzike na početku partije <---
                     if(this.soundMgr) this.soundMgr.playMusic();
                     this.startGame();
@@ -8244,7 +8282,11 @@ class YambApp {
                 ? 'go_tourney_replay_declined' : 'rematch_declined'), gt('modal_title_info') || 'INFO');
         });
 
-        this.socket.on('rematch_started', async () => {
+        this.socket.on('rematch_started', async (data = {}) => {
+            if (data.roomId && data.roomId !== this.roomId) return;
+            this.openingBoard = true;
+            this.boardMatchId = data.matchId || '';
+            this.boardPending = !this.isSpectator && data.boardPending === true;
             this.duelChat?.reset(this.roomId);
             this.rematchRequestToken = (this.rematchRequestToken || 0) + 1;
             if(this.isSpectator) {
@@ -8256,6 +8298,7 @@ class YambApp {
                 return;
             }
             const rewardReady = await this.claimPendingBaseRewardBeforeRematch();
+            if (data.matchId && data.matchId !== this.boardMatchId) return;
             if (!rewardReady) {
                 this.modal.alert(gt('reward_claim_retry') || "Nagrada još nije potvrđena. Pokušajte ponovo za par sekundi.", gt('modal_title_info') || "INFO");
                 return;
@@ -8266,6 +8309,7 @@ class YambApp {
             const tournamentReplay = this.isTournamentOnlineDuel(this.roomId, { duelType: this.onlineDuelType });
             this.modal.alert(gt(tournamentReplay ? 'go_tourney_replay_started' : 'rematch_accepted'),
                 gt(tournamentReplay ? 'tourney_match_title' : 'rematch_title')).then(() => {
+                if (data.matchId && data.matchId !== this.boardMatchId) return;
                 this.initScores();
                 this.currentPlayerIdx = 0;
                 if (this.roomId) localStorage.setItem('yamb_active_online_room', this.roomId);
@@ -8441,13 +8485,14 @@ class YambApp {
 
         this.socket.off('match_ended_without_penalty');
         this.socket.on('match_ended_without_penalty', async (data = {}) => {
-            if (data.reason !== 'mutual_disconnect') return;
+            if (!['mutual_disconnect', 'board_ready_timeout'].includes(data.reason)) return;
+            if (data.matchId && this.boardMatchId && this.boardMatchId !== data.matchId) return;
             if (!this.claimOnlineRoomTerminalNotice(data.roomId)) return;
             if (!this.canShowOnlineRoomTerminalNotice(data.roomId)) return;
             this.cancelOnline({ closedRoom: true });
             const tournamentReplay = data.tournamentReplay === true;
-            if (data.reason === 'tournament_server_interruption') {
-                if (this.modal) this.modal.alert(gt('tourney_server_result_pending'), gt('tourney_match_title'));
+            if (data.reason === 'board_ready_timeout') {
+                this.showBoardStartTimeout(tournamentReplay);
                 await this.refreshProfileAfterOnlineRoomClosed();
                 return;
             }
@@ -8533,6 +8578,11 @@ class YambApp {
                 if (this.gameActive && this.onlineMode && this.roomId === responseRoomId) {
                     this.cancelOnline({ closedRoom: true });
                 }
+                if (data.reason === 'board_ready_timeout') {
+                    this.showBoardStartTimeout(data.tournament === true);
+                    await this.refreshProfileAfterOnlineRoomClosed();
+                    return;
+                }
                 this.modal.alert(
                     tournamentReplay
                         ? (gt('tourney_network_replay_msg') || 'Veza oba igrača je prekinuta. Turnirski meč ostaje u kosturu i može se ponovo pokrenuti bez dodeljenog pobednika.')
@@ -8559,6 +8609,16 @@ class YambApp {
             if (!this.canShowOnlineRoomTerminalNotice(responseRoomId)) return;
             this.cancelOnline({ closedRoom: true });
             const wasMutualDisconnect = data.reason === 'mutual_disconnect';
+            if (data.reason === 'tournament_server_interruption') {
+                this.modal?.alert(gt('tourney_server_result_pending'), gt('tourney_match_title'));
+                await this.refreshProfileAfterOnlineRoomClosed();
+                return;
+            }
+            if (data.reason === 'board_ready_timeout') {
+                this.showBoardStartTimeout(this.isTournamentOnlineDuel(responseRoomId, data));
+                await this.refreshProfileAfterOnlineRoomClosed();
+                return;
+            }
             const tournamentReplay = data.tournamentReplay === true;
             if (this.modal) {
                 this.modal.alert(
@@ -8584,6 +8644,12 @@ class YambApp {
         });
     }
     
+    showBoardStartTimeout(tournament) {
+        const message = gt(tournament ? 'tourney_board_start_timeout' : 'online_board_start_timeout');
+        if (this.modal) this.modal.alert(message, gt('modal_title_info'));
+        else alert(message);
+    }
+
     cancelOnline(options = {}) {
         localStorage.removeItem('yamb_active_online_room'); 
         this.stopWaitingHofRotation();
@@ -8776,6 +8842,7 @@ class YambApp {
         }
         this.createScoreTables();
         this.resetTurnLogic();
+        this.openingBoard = false;
         this.lastGameType = 'normal';
         this.effectMgr.stop(); this.loadEquippedEffect(); 
         
@@ -9107,6 +9174,7 @@ class YambApp {
     
     async throwDice() {
         if (this.isSpectator) return;
+        if (this.onlineMode && this.boardPending) return;
         if (this.onlineMode && this.onlineTurnTimerPaused) return;
         this.lastMoveSnapshot = null;
         const btnUndo = document.getElementById('btn-undo-move');
@@ -11510,6 +11578,9 @@ class YambApp {
     }
 
     resumeOnlineGame(roomId, options = {}) {
+        this.openingBoard = false;
+        this.boardMatchId = '';
+        this.boardPending = false;
         this.coldStartRecoveryRoomId = options.coldStartRecovery === true ? roomId : '';
         this.onlineMode = true;
         this.gameActive = true;

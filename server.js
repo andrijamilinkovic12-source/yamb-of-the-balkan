@@ -3029,6 +3029,12 @@ function pauseRoomForDisconnectGrace(roomId) {
 function resumeRoomAfterDisconnectGrace(roomId) {
     const state = roomState[roomId];
     if (!state || state.gameFinished || hasActiveDisconnectGraceForRoom(roomId)) return false;
+    if (state.boardGate) {
+        if (state.disconnectGracePausedAt) state.boardGate.deadline += Date.now() - state.disconnectGracePausedAt;
+        delete state.disconnectGracePausedAt;
+        delete state.pausedTurnRemainingMs;
+        return true;
+    }
 
     const storedRemainingMs = Math.min(TOTAL_TIMEOUT, toSafeInt(state.pausedTurnRemainingMs, TOTAL_TIMEOUT));
     const recoveryFloorMs = RECONNECT_RESUME_MIN_TURN_MS + GRACE_PERIOD;
@@ -3328,6 +3334,10 @@ async function handleDisconnectGraceTimeout(pid, activeRoomId, oldSocketId) {
         return;
     }
 
+    if (stateAfterGrace?.boardGate && !stateAfterGrace.gameFinished) {
+        await closeUnstartedRoom(activeRoomId, stateAfterGrace);
+        return;
+    }
     if (stateAfterGrace && (stateAfterGrace.completionSettlementPromise || stateAfterGrace.technicalTimeoutInProgress || stateAfterGrace.disconnectResolutionInProgress || stateAfterGrace.menuExitInProgress)) {
         console.log(`ℹ️ Ignorišem paralelnu reconnect odluku u sobi ${activeRoomId}; konačni ishod se već obrađuje.`);
         return;
@@ -3504,6 +3514,7 @@ function beginReconnectGraceForSocket(socket, activeRoomId, source = 'disconnect
         return false;
     }
     if (!Array.isArray(activeRoomState.players) || !activeRoomState.players.includes(socket.id)) return false;
+    activeRoomState.boardGate?.ready.delete(socket.id);
 
     const existingGhost = ghostSessions[pid];
     if (existingGhost && existingGhost.roomId === activeRoomId) {
@@ -5091,10 +5102,99 @@ const duelChat = createDuelChat({
 });
 const finishedRoomCleanupTimers = {};
 
+// A match can exist while Android is still opening its board. Presence alone
+// cannot distinguish that transition from an interactive first turn.
+const BOARD_START_WINDOW_MS = 120000;
+
+function prepareOnlineFirstTurn(roomId) {
+    const state = roomState[roomId];
+    const matchId = state.matchId;
+    if (!state.players.every(id => io.sockets.sockets.get(id)?.handshake.auth?.boardReady === 1)) {
+        startTurnTimer(roomId);
+        return { matchId, boardPending: false };
+    }
+    const now = Date.now();
+    const gate = { ready: new Set(), deadline: now + BOARD_START_WINDOW_MS, nextSyncAt: now + 10000 };
+    state.boardGate = gate;
+    gate.timer = setInterval(() => {
+        if (roomState[roomId] !== state || state.boardGate !== gate || state.gameFinished) {
+            clearInterval(gate.timer);
+            return;
+        }
+        if (hasActiveDisconnectGraceForRoom(roomId)) return;
+        if (Date.now() >= gate.deadline) {
+            void closeUnstartedRoom(roomId, state);
+            return;
+        }
+        const syncDue = Date.now() >= gate.nextSyncAt;
+        if (syncDue) gate.nextSyncAt = Date.now() + 30000;
+        for (const id of state.players) {
+            if (gate.ready.has(id)) continue;
+            if (syncDue) emitAuthoritativeRoomState(io.sockets.sockets.get(id), roomId);
+            io.to(id).emit('board_ready_check', { roomId, matchId });
+        }
+    }, 1000);
+    gate.timer.unref();
+    return { matchId, boardPending: true };
+}
+
+async function closeUnstartedRoom(roomId, state) {
+    if (roomState[roomId] !== state || !state.boardGate || state.gameFinished ||
+        state.disconnectResolutionInProgress || state.menuExitInProgress || state.completionSettlementPromise) return;
+    state.disconnectResolutionInProgress = true;
+    clearInterval(state.boardGate.timer);
+    const reason = 'board_ready_timeout';
+    let tournamentReplay = false;
+    if (isTournamentRoomId(roomId)) {
+        try {
+            tournamentReplay = await recordTournamentNetworkReplay(roomId, reason);
+        } catch (error) {
+            console.error('[Board readiness] Could not schedule replay', state.matchId, error.name);
+        }
+        if (!tournamentReplay) {
+            interruptAuditedTournamentRoom(roomId, state);
+            return;
+        }
+    }
+    rememberEndedOnlineRoom(roomId, reason, state.matchId);
+    for (const uid of state.playerUids || []) {
+        const ghost = ghostSessions[uid];
+        if (ghost?.roomId === roomId && ghost.diagnosticEventId && !ghost.diagnosticResolved) {
+            resolveDisconnectDiagnostic(ghost.diagnosticEventId, {
+                outcome: 'ended_without_penalty', matchId: state.matchId, resolutionReason: reason
+            });
+            ghost.diagnosticResolved = true;
+        }
+    }
+    io.to(roomId).emit('match_ended_without_penalty', { roomId, matchId: state.matchId, reason, tournamentReplay });
+    cleanupOnlineRoom(roomId);
+}
+
+function acceptOnlineBoardReady(socket, data) {
+    const roomId = playerRooms[socket.id];
+    const state = roomState[roomId];
+    const gate = state?.boardGate;
+    if (!gate || state.gameFinished || state.menuExitInProgress || state.disconnectResolutionInProgress ||
+        roomId !== data?.roomId || state.matchId !== data.matchId || !state.players.includes(socket.id) ||
+        hasActiveDisconnectGraceForRoom(roomId)) return;
+    if (Date.now() >= gate.deadline) {
+        void closeUnstartedRoom(roomId, state);
+        return;
+    }
+    if (!gate.ready.has(socket.id)) {
+        gate.ready.add(socket.id);
+        if (state.tournamentAuditGame) observeTournamentRoom(roomId, 'board_ready', getSocketUid(socket.id), Date.now());
+    }
+    if (!state.players.every(id => gate.ready.has(id) && io.sockets.sockets.get(id)?.connected)) return;
+    clearInterval(gate.timer);
+    delete state.boardGate;
+    startTurnTimer(roomId);
+    for (const id of state.players) emitAuthoritativeRoomState(io.sockets.sockets.get(id), roomId);
+}
+
 function startTurnTimer(roomId, durationMs = TOTAL_TIMEOUT) {
     const state = roomState[roomId];
-    if (!state) return;
-    if (state.gameFinished) return;
+    if (!state || state.gameFinished || state.boardGate) return;
 
     clearFinishedRoomCleanup(roomId);
 
@@ -5155,6 +5255,7 @@ function markOnlineRoomGameFinished(roomId) {
     const state = roomState[roomId];
     if (!state) return false;
 
+    if (state.boardGate) clearInterval(state.boardGate.timer);
     state.gameFinished = true;
     state.finishedAt = Date.now();
     stopTurnTimer(roomId);
@@ -5171,6 +5272,7 @@ function cleanupOnlineRoom(roomId) {
     clearDisconnectGraceForRoom(roomId);
 
     const state = roomState[roomId];
+    if (state?.boardGate) clearInterval(state.boardGate.timer);
     if (state && Array.isArray(state.players)) {
         state.players.forEach(socketId => {
             if (playerRooms[socketId] === roomId) {
@@ -5209,7 +5311,7 @@ function cleanupOnlineRoom(roomId) {
 async function handleTechnicalTimeout(roomId, inactivePlayerSocketId = null, expectedTimerToken = null) {
     const state = roomState[roomId];
     if (!state) return;
-    if (state.gameFinished) return;
+    if (state.gameFinished || state.boardGate) return;
     if (state.completionSettlementPromise || state.disconnectResolutionInProgress || state.menuExitInProgress) {
         console.log(`ℹ️ Ignorišem paralelni timeout u sobi ${roomId}; konačni ishod se već obrađuje.`);
         return;
@@ -7048,9 +7150,9 @@ function isTournamentDrawRematchAllowed(roomId, state) {
     return !!scores && scores.p1Score === scores.p2Score;
 }
 
-async function recordTournamentNetworkReplay(roomId) {
+async function recordTournamentNetworkReplay(roomId, reason = 'mutual_disconnect') {
     if (tournamentState.auditPolicyVersion && roomState[roomId]?.tournamentAuditGame) return settleAuditedTournamentGame(roomState[roomId].tournamentAuditGame,
-        { allowReplay: true, reason: 'mutual_disconnect' });
+        { allowReplay: true, reason });
     const roomInfo = parseTournamentRoomId(roomId);
     if (!roomInfo) return false;
 
@@ -7063,7 +7165,7 @@ async function recordTournamentNetworkReplay(roomId) {
     if (tournamentState.schedulingPolicyVersion && !isCurrentTournamentRoomAttempt(roomId, match)) return false;
 
     match.rematchRequired = true;
-    match.replayReason = 'mutual_disconnect';
+    match.replayReason = reason;
     match.networkReplayCount = Math.max(0, toSafeInt(match.networkReplayCount, 0)) + 1;
     match.lastNetworkReplayAt = Date.now();
     match.lastNetworkReplayRoomId = roomId;
@@ -8893,6 +8995,8 @@ function emitAuthoritativeRoomState(socket, roomId, myIndex = null) {
     const syncNow = Date.now();
     socket.emit('sync_state_response', {
         roomId: roomId,
+        matchId: state.matchId,
+        boardPending: !!state.boardGate,
         myIndex: Number.isInteger(myIndex) ? myIndex : state.players.indexOf(socket.id),
         players: playerNamesToSync,
         allScores: state.allScores || createEmptyScores(),
@@ -11722,6 +11826,7 @@ io.on('connection', (socket) => {
     // ==================================================================
     // POPRAVLJENO: SAFETY NET KLIJENTSKA PROVERA TAJMERA SA GRACE PERIODOM
     // ==================================================================
+    socket.on('online_board_ready', data => acceptOnlineBoardReady(socket, data));
     socket.on('check_timeout', (data) => {
         const roomId = data.roomId;
         const state = roomState[roomId];
@@ -11731,7 +11836,7 @@ io.on('connection', (socket) => {
             return;
         }
 
-        if (state.gameFinished) return;
+        if (state.gameFinished || state.boardGate) return;
 
         const currentTurnPlayer = state.players[state.turnIndex];
         if (socket.id === currentTurnPlayer) return;
@@ -15261,13 +15366,15 @@ io.on('connection', (socket) => {
                     najavaAktivna: false,
                     najavljenoPolje: null
                 };
-                startTurnTimer(roomId); 
+                const firstTurn = prepareOnlineFirstTurn(roomId);
                 notifyOnlinePlayersStatusChanged();
 
                 io.to(opponentId).emit('game_start', {
+                    ...firstTurn,
                     roomId: roomId, opponent: nickname, oppStats: socket.playerStats, oppPhoto: photoUrl, oppUid: socket.playerId || registeredSockets[socket.id] || '', myIndex: 0, duelType: getOnlineDuelType(roomId)
                 });
                 socket.emit('game_start', {
+                    ...firstTurn,
                     roomId: roomId, opponent: opponentName, oppStats: opponentStats, oppPhoto: opponentPhoto, oppUid: opponentSocket.playerId || registeredSockets[opponentId] || '', myIndex: 1, duelType: getOnlineDuelType(roomId)
                 });
 
@@ -15390,13 +15497,13 @@ io.on('connection', (socket) => {
             }
             if (tournamentTicket) authorizedTournamentRooms.delete(roomId);
             roomState[roomId] = nextRoom;
-            startTurnTimer(roomId); 
+            const firstTurn = prepareOnlineFirstTurn(roomId);
             notifyOnlinePlayersStatusChanged();
             clearPendingRoomInvitesForSocket(socket.id);
             clearPendingRoomInvitesForSocket(p1.id);
 
-            io.to(p1.id).emit('game_start', { roomId: roomId, opponent: nickname, oppStats: socket.playerStats, oppPhoto: photoUrl, oppUid: socket.playerId || registeredSockets[socket.id] || '', myIndex: 0, duelType: getOnlineDuelType(roomId) });
-            socket.emit('game_start', { roomId: roomId, opponent: p1.name, oppStats: p1.stats, oppPhoto: p1.photoUrl, oppUid: p1.uid || registeredSockets[p1.id] || '', myIndex: 1, duelType: getOnlineDuelType(roomId) });
+            io.to(p1.id).emit('game_start', { ...firstTurn, roomId: roomId, opponent: nickname, oppStats: socket.playerStats, oppPhoto: photoUrl, oppUid: socket.playerId || registeredSockets[socket.id] || '', myIndex: 0, duelType: getOnlineDuelType(roomId) });
+            socket.emit('game_start', { ...firstTurn, roomId: roomId, opponent: p1.name, oppStats: p1.stats, oppPhoto: p1.photoUrl, oppUid: p1.uid || registeredSockets[p1.id] || '', myIndex: 1, duelType: getOnlineDuelType(roomId) });
 
             delete privateRooms[roomId]; 
         } else {
@@ -15422,6 +15529,10 @@ io.on('connection', (socket) => {
 
             if (state && isGameplayEvent) {
                 if (state.gameFinished) return;
+                if (state.boardGate) {
+                    emitAuthoritativeRoomState(socket, roomId);
+                    return;
+                }
 
                 playerIndex = state.players.indexOf(socket.id);
 
@@ -15443,6 +15554,8 @@ io.on('connection', (socket) => {
                     const syncNow = Date.now();
                     socket.emit('sync_state_response', {
                         roomId: roomId,
+                        matchId: state.matchId,
+                        boardPending: !!state.boardGate,
                         myIndex: playerIndex !== -1 ? playerIndex : 0,
                         players: playerNamesToSync,
                         allScores: state.allScores || createEmptyScores(),
@@ -15562,6 +15675,10 @@ io.on('connection', (socket) => {
                     const nextRollCount = state.brojBacanja + 1;
                     state.kockiceVals = nextValues;
                     state.brojBacanja = nextRollCount;
+                    if (state.tournamentAuditGame && !state.firstRollAt) {
+                        state.firstRollAt = Date.now();
+                        observeTournamentRoom(roomId, 'first_roll_accepted', getSocketUid(socket.id), state.firstRollAt);
+                    }
                     state.zadrzane = held;
                     relayData = {
                         roomId,
@@ -15711,6 +15828,8 @@ io.on('connection', (socket) => {
             const syncNow = Date.now();
             socket.emit('sync_state_response', {
                 roomId: roomId,
+                matchId: state.matchId,
+                boardPending: !!state.boardGate,
                 myIndex: state.players.indexOf(socket.id),
                 players: playerNamesToSync,
                 allScores: state.allScores || createEmptyScores(),
@@ -16273,10 +16392,11 @@ io.on('connection', (socket) => {
                 najavaAktivna: false,
                 najavljenoPolje: null
             };
-            startTurnTimer(roomName); 
+            const firstTurn = prepareOnlineFirstTurn(roomName);
             notifyOnlinePlayersStatusChanged();
 
             challengerSocket.emit('game_start', {
+                ...firstTurn,
                 roomId: roomName,
                 opponent: socket.playerName || "Igrač 2",
                 oppStats: socket.playerStats,
@@ -16288,6 +16408,7 @@ io.on('connection', (socket) => {
             });
             socket.emit('game_start', {
                 roomId: roomName,
+                ...firstTurn,
                 opponent: challengerSocket.playerName || "Igrač 1",
                 oppStats: challengerSocket.playerStats,
                 oppPhoto: challengerSocket.photoUrl || '',
@@ -16429,10 +16550,10 @@ io.on('connection', (socket) => {
         }
         clearFinishedRoomCleanup(roomId);
         roomState[roomId] = nextRoom;
-        startTurnTimer(roomId);
+        const firstTurn = prepareOnlineFirstTurn(roomId);
         notifyOnlinePlayersStatusChanged();
         if (typeof ack === 'function') ack({ ok: true });
-        io.in(roomId).emit('rematch_started');
+        io.in(roomId).emit('rematch_started', { roomId, ...firstTurn });
         console.log(`🔄 Revanš pokrenut u sobi: ${roomId}`);
     });
 

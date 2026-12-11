@@ -463,6 +463,10 @@ const TRANSLATIONS = {
         "hs_error_load": "Greška pri učitavanju top liste.",
 
         // --- IGRA (GAMEPLAY) ---
+        "online_board_wait": "Čekamo obe table",
+        "tourney_board_replay_short": "Početak nije potvrđen · ponavljanje",
+        "online_board_start_timeout": "Partija nije počela na oba uređaja. Završena je bez pobednika i bez kazne.",
+        "tourney_board_start_timeout": "Partija nije počela na oba uređaja. Turnirski meč ostaje za ponavljanje, bez pobednika i bez kazne.",
         "game_roll": "BACAJ",
         "game_wait": "SAČEKAJ...",
         "game_returning": "Vraćanje u igru...",
@@ -1714,6 +1718,10 @@ const TRANSLATIONS = {
         "hs_error_load": "Error loading high scores.",
 
         // --- GAMEPLAY ---
+        "online_board_wait": "Waiting for both boards",
+        "tourney_board_replay_short": "Start unconfirmed · replay",
+        "online_board_start_timeout": "The game could not start on both devices. It ended without a winner or penalty.",
+        "tourney_board_start_timeout": "The game could not start on both devices. The tournament match is open for replay without a winner or penalty.",
         "game_roll": "ROLL",
         "game_wait": "WAIT...",
         "game_returning": "Returning to the game...",
