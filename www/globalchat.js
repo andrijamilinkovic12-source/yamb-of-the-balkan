@@ -196,12 +196,30 @@ class GlobalChatManager {
         return typeof t === 'function' ? t(key) : key;
     }
 
-    resizeInput(input = document.getElementById('global-chat-input')) {
-        if (!input) return;
-        input.style.height = 'auto';
-        const maxHeight = parseInt(window.getComputedStyle(input).maxHeight, 10) || 132;
-        input.style.height = `${Math.min(input.scrollHeight, maxHeight)}px`;
-        input.style.overflowY = input.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    resizeInput(input = document.getElementById('global-chat-input'), followLatest = false) {
+        if (!input || !input.clientWidth) return;
+        const body = document.getElementById('global-chat-body');
+        const footer = document.getElementById('global-chat-footer');
+        const shell = footer?.parentElement;
+        if (!body || !shell) return;
+
+        // Reserve room for the conversation after header, owner/edit bars and hints.
+        const available = shell.clientHeight - (body.offsetTop - shell.clientTop) - footer.offsetHeight + input.offsetHeight;
+        const atEnd = input.selectionStart === input.value.length;
+        const scroll = input.scrollTop;
+        const historyScroll = body.scrollTop;
+        const following = followLatest || body.scrollHeight - body.clientHeight - historyScroll <= 2;
+
+        // Only collapse to measure shrinking text. Overflow already gives its full height.
+        if (input.rows > 1 && input.scrollHeight <= input.clientHeight) input.rows = 1;
+        const style = window.getComputedStyle(input);
+        const line = parseFloat(style.lineHeight);
+        const textHeight = input.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        const limit = Math.min(5, Math.floor(available * 0.6 / line));
+        const rows = Math.max(1, Math.min(limit, Math.round(textHeight / line)));
+        if (rows !== input.rows) input.rows = rows;
+        input.scrollTop = atEnd ? input.scrollHeight : scroll;
+        body.scrollTop = following ? body.scrollHeight : historyScroll;
     }
 
     initDOM() {
@@ -258,11 +276,17 @@ class GlobalChatManager {
         const viewport = window.visualViewport;
         const height = viewport ? viewport.height : window.innerHeight;
         const top = viewport ? viewport.offsetTop : 0;
+        const body = this.isOpen() && document.getElementById('global-chat-body');
+        const following = body && body.scrollHeight - body.clientHeight - body.scrollTop <= 2;
 
         root.style.setProperty('--global-chat-height', `${Math.max(320, Math.round(height))}px`);
         // Green overlays must follow the actual visible area when the keyboard is open.
         root.style.setProperty('--green-visible-viewport-height', `${Math.max(1, Math.round(height))}px`);
         root.style.setProperty('--global-chat-top', `${Math.round(top)}px`);
+        if (body) {
+            document.getElementById('global-chat-overlay').toggleAttribute('data-compact', height < 520);
+            this.resizeInput(undefined, following);
+        }
     }
 
     showReadyError(reason) {
@@ -379,9 +403,8 @@ class GlobalChatManager {
             const overlay = document.getElementById('global-chat-overlay');
             if (overlay) overlay.style.display = 'flex';
             this.openedAt = Date.now();
-            this.updateViewportVars();
-            this.resizeInput();
             this.clearStatus();
+            this.updateViewportVars();
             this.historyReady = false;
             this.historyPending = false;
             this.renderHistoryState('loading');
@@ -442,6 +465,7 @@ class GlobalChatManager {
         if (!statusEl) return;
         statusEl.innerText = this.gt(messageKey);
         statusEl.style.display = "block";
+        this.resizeInput();
     }
 
     handleError(messageKey) {

@@ -120,6 +120,32 @@
 #global-chat-editing[hidden] { display: none !important; }
 #global-chat-overlay #global-chat-status[data-tone="success"] { color: var(--gc-ink, #FFF5D8) !important; }
 
+/* Only this room follows the keyboard below the shared 320px viewport floor. */
+#global-chat-overlay {
+    --global-chat-height: var(--green-visible-viewport-height, 100dvh);
+}
+#global-chat-overlay .global-chat-shell {
+    margin-top: var(--global-chat-top, 0px);
+}
+#global-chat-overlay[data-compact] {
+    --theme-room-bottom: max(8px, env(safe-area-inset-bottom));
+    --green-room-bottom: var(--theme-room-bottom);
+}
+#global-chat-overlay[data-compact] .global-chat-header {
+    min-height: 48px;
+    padding: 4px 10px;
+}
+#global-chat-overlay[data-compact] #global-chat-body {
+    padding: 8px 10px;
+}
+#global-chat-overlay[data-compact] #global-chat-footer {
+    padding: 7px 10px;
+    gap: 4px;
+}
+#global-chat-overlay[data-compact] .global-chat-compose { gap: 8px; }
+#global-chat-overlay[data-compact] .global-chat-hint-row { padding-right: 53px; }
+#global-chat-overlay #global-chat-status { padding-right: 0; }
+
 /* Nine original Global Chat interiors. Green keeps its locked room reference. */
 body.light-theme #global-chat-overlay {
     --gc-surface: #FFF1D7; --gc-raised: #F3D6A8; --gc-inset: #DBB47B;
