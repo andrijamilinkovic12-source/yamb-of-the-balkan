@@ -26,7 +26,7 @@ function fixture() {
     });
     const addSocket = (id, uid = '', name = id) => {
         const hooks = new Map();
-        const socket = { id, playerName: name, playerId: uid, verifiedUid: uid, connected: true,
+        const socket = { id, playerName: name, playerId: uid, verifiedUid: uid, connected: true, handshake: { auth: {} },
             rooms: new Set(), hooks, on: (event, fn) => hooks.set(event, fn),
             emit: (event, data) => events.push({ id, name: event, data }),
             to: room => ({ emit: (event, data) => events.push({ id: room, name: event, data }) }),
@@ -204,6 +204,7 @@ function duelFixture() {
         createServerMatchId: () => 'fixture-match', createEmptyScores: () => [], startScoreSession() {}, startTurnTimer() {},
         getOnlineDuelType: () => 'challenge' });
     vm.runInContext([
+        slice('const BOARD_START_WINDOW_MS', 'function startTurnTimer('),
         slice('function getChallengeKey(', 'function getRoomInviteKey('),
         slice('function clearPendingChallengesBetweenPlayers(', 'function decodeJwtPayloadWithoutVerification('),
         slice('function expirePendingChallenge(', 'function getActiveOnlineRoomForSocket(')
@@ -283,7 +284,9 @@ function duelBusyGuards() {
         assert.equal(send(challenger, target).ok, true);
         const invite = events.find(event => event.name === 'incoming_challenge').data;
         target.hooks.get('challenge_response')({ challengerId: challenger.id, challengeId: invite.challengeId, accepted: true });
-        assert.equal(events.filter(event => event.name === 'game_start').length, 2, 'Idle players can still start their duel');
+        const starts = events.filter(event => event.name === 'game_start');
+        assert.equal(starts.length, 2, 'Idle players can still start their duel');
+        assert(starts.every(event => event.data.matchId === 'fixture-match' && event.data.boardPending === false));
     }
     console.log('PASS: all-mode duel busy guards, stale idle cards, no delivered/pending invite, retained finished rooms, accept/decline races, reconnect UID and idle control. AI is a disabled-mode local-room fixture only.');
 }

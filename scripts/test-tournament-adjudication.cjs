@@ -96,6 +96,60 @@ function rules() {
     assert(!monitor.covers(start, start + 80000));
 }
 
+function unansweredAfterExtension() {
+    const f = fixture();
+    f.change('propose', 'a', start + M, '2026-11-11T15:00');
+    f.change('propose', 'a', start + 8 * 60 * M, '2026-11-12T13:00');
+    f.change('accept', 'b', start + 16 * 60 * M);
+    f.change('propose', 'a', slot + 60 * M, '2026-11-12T21:30');
+    const cutoff = f.match.scheduling.deadlineAt;
+    const decision = f.decide(cutoff);
+    assert.equal(decision.kind, 'extension');
+    const plan = review.planDecision(f.state, 'qf', 0, f.match, decision, options(cutoff));
+    Object.assign(f.match, plan.updates['bracket.qf.0']);
+    f.rows.push(...plan.events);
+    const s = f.match.scheduling;
+    const end = s.deadlineAt;
+    assert.equal(f.decide(end).kind, 'void', 'pre-extension proposals alone are not evidence');
+    f.change('propose', 'a', cutoff + M, '2026-11-13T21:00');
+    const offer = s.pending;
+    assert.equal(f.decide(end - 1), null);
+    const tp = f.decide(end);
+    assert.deepEqual(tp, { kind: 'technical', winnerId: 'a', inactiveUids: ['b'], reason: 'unanswered_valid_proposal' });
+    f.state.bracket.qf[1] = { ...createMatch(player('c'), player('d')), winnerId: 'c' };
+    const advance = review.planDecision(f.state, 'qf', 0, f.match, tp, options(end));
+    assert.equal(advance.updates['bracket.qf.0'].scoreLabel, '1-0 TP');
+    const semi = advance.updates['bracket.sf.0'];
+    assert.deepEqual([semi.p1.id, semi.p2.id, semi.winnerId], ['a', 'c', null]);
+    assert.equal(semi.scheduling.openedAt, end);
+    assert(!advance.updates['bracket.f.0']);
+    assert.deepEqual(advance.refunds, []);
+    assert.equal(f.decide(end, gap).kind, 'void');
+    assert.equal(f.decide(end, good, f.rows.slice(0, -1)).kind, 'void', 'missing proposal evidence');
+    const launch = { scheduleId: s.id, kind: 'launch_requested', actorUid: 'b', at: cutoff + 2 * M,
+        details: { acceptedId: s.accepted.id } };
+    assert.deepEqual(f.decide(end, good, [...f.rows, launch]), tp, 'unrelated old launch is not a reply');
+    assert.equal(f.decide(end, good, [...f.rows, { ...launch, at: offer.at }]).kind, 'void', 'attempt to play at proposed time');
+    const other = structuredClone(f.match);
+    const input = { uid: 'b', revision: s.revision, scheduleId: s.id, proposalId: offer.id };
+    assert(scheduling.apply(other, 'accept', input, cutoff + 2 * M, randomUUID).ok);
+    assert.equal(review.evaluate(other, f.rows, end, good, run).kind, 'void', 'new agreement blocks silence ruling');
+    f.change('propose', 'b', cutoff + 2 * M, '2026-11-13T20:00');
+    assert.equal(f.decide(end).kind, 'void', 'counterproposal is cooperation');
+
+    for (const round of ['qf', 'sf', 'f']) {
+        const retry = fixture(round);
+        retry.change('propose', 'b', start, '2026-11-11T18:00');
+        const first = retry.match.scheduling.pending;
+        retry.change('propose', 'b', first.replyDueAt + M, '2026-11-11T19:00');
+        assert.equal(retry.decide(retry.match.scheduling.deadlineAt).winnerId, 'b', 'expired offer survives follow-up');
+        const replaced = fixture(round);
+        replaced.change('propose', 'a', start, '2026-11-11T18:00');
+        replaced.change('propose', 'a', start + M, '2026-11-11T10:00');
+        assert.equal(replaced.decide(replaced.match.scheduling.deadlineAt).kind, 'extension', 'replaced before reply deadline');
+    }
+}
+
 function bracketAndRefunds() {
     const f = fixture();
     f.book();
@@ -222,6 +276,7 @@ async function serverBoundary() {
 
 (async () => {
     rules();
+    unansweredAfterExtension();
     bracketAndRefunds();
     await serverBoundary();
     console.log('PASS: verified 15-minute attendance, uncertainty, double DQ, one extension, neutral void/refund, and safe bracket propagation.');

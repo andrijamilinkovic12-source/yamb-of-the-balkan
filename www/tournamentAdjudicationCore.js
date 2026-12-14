@@ -20,5 +20,5 @@
         return { start: time, end: time + WAIT_MS, opens: time - EARLY_MS, closes: time + WAIT_MS + MAX_GAP_MS };
     }
 
-    return { VERSION, WAIT_MS, PING_MS, MAX_GAP_MS, isManaged, terminal, windowFor };
+    return { VERSION, WAIT_MS, PING_MS, MAX_GAP_MS, EARLY_MS, isManaged, terminal, windowFor };
 });
